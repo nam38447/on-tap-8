@@ -7,7 +7,7 @@
   <title>Ôn tập Lớp 8 — Web học thuộc đa môn</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=2" />
 </head>
 <body>
   <header class="app-header" id="app-header"></header>
@@ -23,12 +23,13 @@
     </div>
   </div>
 
+  <div id="reminder-banner" class="reminder-banner hidden" role="status" aria-live="polite"></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Danh sách môn học (thêm môn mới chỉ cần thêm 1 dòng <script> ở dưới) -->
   <script src="subjects/registry.js"></script>
   <script src="subjects/su-dia-8.js"></script>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>

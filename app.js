@@ -3,6 +3,19 @@
   const PLANNED = window.PLANNED_SUBJECTS || [];
   const STORE_KEY = "on_tap_8_hub_v1";
   const LEGACY_KEY = "on_tap_su_dia_8_v1";
+  const MAX_EXITS = 3;
+  const MAX_REMINDER_SHOWS = 3;
+  const REMINDER_COOLDOWN_MS = 28000;
+  const REMINDER_IDLE_MS = 45000;
+  const REMINDER_MIN_ACTIONS = 3;
+  const REMINDER_DISPLAY_MS = 5500;
+
+  let wipedOnBoot = false;
+  let wipedOnReturn = false;
+  let countedAway = false;
+  let studyActionsSinceBanner = 0;
+  let lastBannerAt = Date.now();
+  let bannerHideTimer = null;
 
   const isDark = () => window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
 
@@ -15,22 +28,56 @@
     return { mastered: {}, wrongMcq: {}, mcqAnswers: {}, tfAnswers: {} };
   }
 
+  function freshState() {
+    return { subjects: {}, streak: { lastDate: "", count: 0 }, reminders: {}, exitCount: 0 };
+  }
+
+  function hasSavedProgress(s) {
+    if (!s || typeof s !== "object") return false;
+    if (s.reminders && Object.keys(s.reminders).length > 0) return true;
+    const subs = s.subjects || {};
+    for (const id of Object.keys(subs)) {
+      const sub = subs[id];
+      if (!sub) continue;
+      if (Object.keys(sub.mastered || {}).length > 0) return true;
+      if (Object.keys(sub.mcqAnswers || {}).length > 0) return true;
+      if (Object.keys(sub.wrongMcq || {}).length > 0) return true;
+      if (Object.keys(sub.tfAnswers || {}).length > 0) return true;
+    }
+    return false;
+  }
+
+  function clearStoredKeys() {
+    try {
+      localStorage.removeItem(STORE_KEY);
+      localStorage.removeItem(LEGACY_KEY);
+    } catch (_) {}
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === "object") {
+          const exitCount = Number(parsed.exitCount) || 0;
+          if (exitCount > MAX_EXITS) {
+            clearStoredKeys();
+            wipedOnBoot = true;
+            return freshState();
+          }
           parsed.subjects = parsed.subjects || {};
           parsed.streak = parsed.streak || { lastDate: "", count: 0 };
+          parsed.reminders = (parsed.reminders && typeof parsed.reminders === "object") ? parsed.reminders : {};
+          parsed.exitCount = exitCount;
           return parsed;
         }
       }
-      // Migrate previous single-subject progress if available
+      // Migrate previous single-subject progress once, then remove legacy key
       const oldRaw = localStorage.getItem(LEGACY_KEY);
       if (oldRaw) {
         const old = JSON.parse(oldRaw);
-        return {
+        const migrated = {
           subjects: {
             "su-dia-8": {
               mastered: old.mastered || {},
@@ -39,11 +86,16 @@
               tfAnswers: old.tfAnswers || {}
             }
           },
-          streak: { lastDate: todayStr(), count: 1 }
+          streak: { lastDate: todayStr(), count: 1 },
+          reminders: {},
+          exitCount: 0
         };
+        localStorage.setItem(STORE_KEY, JSON.stringify(migrated));
+        localStorage.removeItem(LEGACY_KEY);
+        return migrated;
       }
     } catch (_) {}
-    return { subjects: {}, streak: { lastDate: "", count: 0 } };
+    return freshState();
   }
 
   let state = loadState();
@@ -67,9 +119,125 @@
   function saveState(markStudy = false) {
     if (markStudy) touchStreak();
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      if (hasSavedProgress(state)) {
+        localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      } else {
+        clearStoredKeys();
+      }
     } catch (_) {}
     renderHeader();
+  }
+
+  // Wrong-question floating cue helpers
+  function shortText(s, max = 92) {
+    const clean = String(s || "").replace(/\s+/g, " ").trim();
+    return clean.length > max ? clean.slice(0, max - 1).trimEnd() + "…" : clean;
+  }
+
+  function queueWrongReminder(sub, itemId, label, qText, cueText) {
+    if (!state.reminders) state.reminders = {};
+    const key = `${sub.id}:${itemId}`;
+    const existing = state.reminders[key];
+    // Keep shown count if already queued so it never exceeds MAX_REMINDER_SHOWS
+    state.reminders[key] = {
+      key,
+      subId: sub.id,
+      itemId,
+      label: label || "",
+      q: shortText(qText, 88),
+      cue: shortText(cueText, 92),
+      shown: existing ? existing.shown : 0,
+      lastShownAt: existing ? existing.lastShownAt : 0
+    };
+  }
+
+  function clearReminder(subId, itemId) {
+    if (!state.reminders) return;
+    delete state.reminders[`${subId}:${itemId}`];
+  }
+
+  function hideReminderBanner() {
+    const el = document.getElementById("reminder-banner");
+    if (!el) return;
+    clearTimeout(bannerHideTimer);
+    el.classList.remove("show");
+    bannerHideTimer = setTimeout(() => {
+      if (!el.classList.contains("show")) el.classList.add("hidden");
+    }, 300);
+  }
+
+  function showReminderBanner(entry) {
+    const el = document.getElementById("reminder-banner");
+    if (!el) return;
+    entry.shown = (entry.shown || 0) + 1;
+    entry.lastShownAt = Date.now();
+    lastBannerAt = entry.lastShownAt;
+    studyActionsSinceBanner = 0;
+    saveState(false);
+
+    el.innerHTML = `
+      <div class="rem-head">
+        <span class="rem-tag">⚡ Nhắc câu từng sai (${entry.shown}/${MAX_REMINDER_SHOWS})</span>
+        <button class="rem-close" type="button" aria-label="Đóng">×</button>
+      </div>
+      <p class="rem-q"><strong>${escapeHtml(entry.label)}:</strong> ${escapeHtml(entry.q)}</p>
+      <div class="rem-cue">→ ${escapeHtml(entry.cue)}</div>
+      <div class="rem-bar"></div>
+    `;
+    el.classList.remove("hidden");
+    el.classList.remove("show");
+    void el.offsetWidth; // restart progress bar animation
+    el.classList.add("show");
+
+    clearTimeout(bannerHideTimer);
+    bannerHideTimer = setTimeout(() => {
+      hideReminderBanner();
+    }, REMINDER_DISPLAY_MS);
+  }
+
+  function maybeShowReminderBanner(avoidId = "", fromTimer = false) {
+    if (document.visibilityState === "hidden") return;
+    if (examState && !examState.finished) return;
+    const modalRoot = document.getElementById("modal-root");
+    if (modalRoot && !modalRoot.classList.contains("hidden")) return;
+    const bannerEl = document.getElementById("reminder-banner");
+    if (bannerEl && bannerEl.classList.contains("show")) return;
+
+    const now = Date.now();
+    const elapsed = now - lastBannerAt;
+    if (fromTimer) {
+      if (elapsed < REMINDER_IDLE_MS) return;
+    } else {
+      if (elapsed < REMINDER_COOLDOWN_MS || studyActionsSinceBanner < REMINDER_MIN_ACTIONS) return;
+    }
+
+    const pool = Object.values(state.reminders || {}).filter(r => r && r.shown < MAX_REMINDER_SHOWS && r.cue);
+    if (!pool.length) return;
+
+    let candidates = avoidId ? pool.filter(r => r.itemId !== avoidId) : pool;
+    if (!candidates.length) candidates = pool;
+
+    candidates.sort((a, b) => (a.shown - b.shown) || (a.lastShownAt - b.lastShownAt));
+    showReminderBanner(candidates[0]);
+  }
+
+  function recordStudyAction(avoidId = "") {
+    studyActionsSinceBanner++;
+    maybeShowReminderBanner(avoidId, false);
+  }
+
+  function renderTempSavePill() {
+    if (!hasSavedProgress(state)) return "";
+    const exits = Number(state.exitCount) || 0;
+    const left = Math.max(0, MAX_EXITS - exits);
+    let cls = "temp-save-pill";
+    let text = `💾 Lưu tạm: còn ${left}/${MAX_EXITS} lần thoát`;
+    if (left === 1) cls += " warn";
+    else if (left === 0) {
+      cls += " danger";
+      text = "⚠ Lần lưu cuối — thoát nữa sẽ tự xóa kết quả";
+    }
+    return `<div class="${cls}">${escapeHtml(text)}</div>`;
   }
 
   // Build deck for a subject dynamically
@@ -437,6 +605,7 @@
         <h2>Trung tâm Ôn tập Lớp 8</h2>
         <p>Chọn môn để học bằng Flashcard 3D, Trắc nghiệm trộn, Đúng/Sai, Thi thử bấm giờ và Che từ khóa Tự luận.</p>
       </div>
+      ${renderTempSavePill()}
 
       <div class="search-wrap">
         <input class="search-input" id="global-search" type="search" placeholder="Tìm nhanh câu hỏi ở mọi môn (vd: Mê Công, Giêm Oát...)" value="${escapeHtml(searchQuery)}" />
@@ -481,6 +650,7 @@
 
     return `
       ${sub.notice ? `<div class="notice">${sub.notice}</div>` : ""}
+      ${renderTempSavePill()}
 
       <div class="stats-grid">
         <div class="stat-box">
@@ -957,14 +1127,17 @@
         if (picked === q.answer) {
           delete st.wrongMcq[id];
           st.mastered[id] = true;
+          clearReminder(sub.id, id);
         } else {
           st.wrongMcq[id] = true;
           delete st.mastered[id];
+          queueWrongReminder(sub, id, `Câu ${q.num}`, q.question, q.cue || q.options[q.answer]);
         }
       }
     }
     saveState(true);
     render();
+    recordStudyAction("");
   }
 
   // Modal helpers
@@ -1058,7 +1231,9 @@
         if (!parsed || typeof parsed.subjects !== "object") throw new Error("bad");
         state = {
           subjects: parsed.subjects,
-          streak: parsed.streak || { lastDate: "", count: 0 }
+          streak: parsed.streak || { lastDate: "", count: 0 },
+          reminders: (parsed.reminders && typeof parsed.reminders === "object") ? parsed.reminders : {},
+          exitCount: 0
         };
         saveState(false);
         closeModal();
@@ -1087,6 +1262,10 @@
 
   document.getElementById("modal-root").addEventListener("click", e => {
     if (e.target.id === "modal-root" || e.target.closest("#modal-close")) closeModal();
+  });
+
+  document.getElementById("reminder-banner").addEventListener("click", () => {
+    hideReminderBanner();
   });
 
   document.getElementById("app-content").addEventListener("input", e => {
@@ -1153,6 +1332,10 @@
     if (t.id === "confirm-reset-no") { confirmReset = false; render(); return; }
     if (t.id === "confirm-reset-yes") {
       state.subjects[sub.id] = defaultSubjectState();
+      Object.keys(state.reminders || {}).forEach(k => {
+        if (k.startsWith(`${sub.id}:`)) delete state.reminders[k];
+      });
+      if (!hasSavedProgress(state)) state.exitCount = 0;
       confirmReset = false;
       saveState(false);
       resetPerSubjectFilters(sub);
@@ -1205,17 +1388,20 @@
       fcIndex = (fcIndex - 1 + fcOrder.length) % fcOrder.length;
       fcFlipped = false;
       render();
+      recordStudyAction(fcOrder[fcIndex]);
       return;
     }
     if (t.id === "btn-fc-next" && fcOrder.length > 1) {
       fcIndex = (fcIndex + 1) % fcOrder.length;
       fcFlipped = false;
       render();
+      recordStudyAction(fcOrder[fcIndex]);
       return;
     }
     if (t.id === "btn-fc-know" && fcOrder.length) {
       const id = fcOrder[fcIndex];
       st.mastered[id] = true;
+      clearReminder(sub.id, id);
       saveState(true);
       if (fcFilter === "unmastered") {
         fcOrder.splice(fcIndex, 1);
@@ -1226,11 +1412,14 @@
       fcFlipped = false;
       showToast("Đã đánh dấu thuộc ✓");
       render();
+      recordStudyAction(fcOrder[fcIndex] || "");
       return;
     }
     if (t.id === "btn-fc-again" && fcOrder.length) {
       const id = fcOrder[fcIndex];
+      const deckCard = buildDeck(sub).find(c => c.id === id);
       delete st.mastered[id];
+      if (deckCard) queueWrongReminder(sub, id, deckCard.label.split("·")[0].trim(), deckCard.front, deckCard.back);
       saveState(true);
       if (fcOrder.length > 2) {
         const [cur] = fcOrder.splice(fcIndex, 1);
@@ -1242,6 +1431,7 @@
       fcFlipped = false;
       showToast("Sẽ lặp lại thẻ này sau 2 lượt");
       render();
+      recordStudyAction(id);
       return;
     }
 
@@ -1278,29 +1468,48 @@
       if (idx === q.answer) {
         delete st.wrongMcq[q.id];
         st.mastered[q.id] = true;
+        clearReminder(sub.id, q.id);
       } else {
         st.wrongMcq[q.id] = true;
         delete st.mastered[q.id];
+        queueWrongReminder(sub, q.id, `Câu ${q.num}`, q.question, q.cue || q.options[q.answer]);
       }
       saveState(true);
       render();
+      recordStudyAction(q.id);
       return;
     }
-    if (t.id === "btn-qz-prev" && quizIndex > 0) { quizIndex--; render(); return; }
-    if (t.id === "btn-qz-next" && quizIndex < quizOrder.length - 1) { quizIndex++; render(); return; }
+    if (t.id === "btn-qz-prev" && quizIndex > 0) { quizIndex--; render(); recordStudyAction(quizOrder[quizIndex]); return; }
+    if (t.id === "btn-qz-next" && quizIndex < quizOrder.length - 1) { quizIndex++; render(); recordStudyAction(quizOrder[quizIndex]); return; }
 
     // True/False
     const tfBtn = t.closest("[data-tf-key]");
     if (tfBtn) {
-      st.tfAnswers[tfBtn.dataset.tfKey] = tfBtn.dataset.tfVal === "true";
+      const tfKey = tfBtn.dataset.tfKey;
+      const val = tfBtn.dataset.tfVal === "true";
+      st.tfAnswers[tfKey] = val;
+      for (const group of (sub.trueFalse || [])) {
+        for (const it of group.items) {
+          if (`${group.id}_${it.k}` === tfKey) {
+            if (val === it.ans) {
+              clearReminder(sub.id, tfKey);
+            } else {
+              const cue = `${it.ans ? "Đúng" : "Sai"}${it.why ? " — " + it.why.replace(/^(Đúng|Sai)\s*[—–-]?\s*/i, "") : ""}`;
+              queueWrongReminder(sub, tfKey, `Câu ${group.num}${it.k}`, it.text, cue);
+            }
+          }
+        }
+      }
       saveState(true);
       render();
+      recordStudyAction(tfKey);
       return;
     }
     const tfResetBtn = t.closest("[data-tf-reset]");
     if (tfResetBtn) {
       const gid = tfResetBtn.dataset.tfReset;
       Object.keys(st.tfAnswers).forEach(k => { if (k.startsWith(`${gid}_`)) delete st.tfAnswers[k]; });
+      Object.keys(state.reminders || {}).forEach(k => { if (k.startsWith(`${sub.id}:${gid}_`)) delete state.reminders[k]; });
       saveState(false);
       render();
       return;
@@ -1319,7 +1528,7 @@
     if (masterBtn) {
       const id = masterBtn.dataset.toggleMaster;
       if (st.mastered[id]) { delete st.mastered[id]; showToast("Đã bỏ đánh dấu"); }
-      else { st.mastered[id] = true; showToast("Đã đánh dấu thuộc ✓"); }
+      else { st.mastered[id] = true; clearReminder(sub.id, id); showToast("Đã đánh dấu thuộc ✓"); }
       saveState(true);
       render();
     }
@@ -1351,7 +1560,57 @@
     render();
   });
 
+  // Temporary persistence: count exits (max 3), wipe after exceeding limit
+  function handleAppLeave() {
+    if (countedAway || !hasSavedProgress(state)) return;
+    countedAway = true;
+    state.exitCount = (Number(state.exitCount) || 0) + 1;
+    if (state.exitCount > MAX_EXITS) {
+      clearStoredKeys();
+      state = freshState();
+      wipedOnReturn = true;
+    } else {
+      try {
+        localStorage.setItem(STORE_KEY, JSON.stringify(state));
+      } catch (_) {}
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      handleAppLeave();
+    } else {
+      countedAway = false;
+      if (wipedOnReturn) {
+        wipedOnReturn = false;
+        stopExamTimer();
+        examState = null;
+        hideReminderBanner();
+        const curSub = getCurrentSubject();
+        if (curSub) resetPerSubjectFilters(curSub);
+        render();
+        showToast("Đã thoát quá 3 lần — tự động làm mới kết quả!");
+      } else {
+        const pill = document.querySelector(".temp-save-pill");
+        if (pill && hasSavedProgress(state)) {
+          pill.outerHTML = renderTempSavePill();
+        }
+      }
+    }
+  });
+
+  window.addEventListener("pagehide", handleAppLeave);
+  window.addEventListener("pageshow", () => { countedAway = false; });
+
+  // Gentle periodic check so missed questions occasionally pop up while reading
+  setInterval(() => {
+    maybeShowReminderBanner("", true);
+  }, 15000);
+
   // Boot
   parseHash();
   render();
+  if (wipedOnBoot) {
+    showToast("Đã thoát quá 3 lần — tự động làm mới kết quả!");
+  }
 })();
