@@ -269,7 +269,16 @@
       back: e.shortPlain || "",
       tip: e.mnemonic ? `Từ khóa nhớ nhanh: ${e.mnemonic}` : ""
     }));
-    return [...mcq, ...sa, ...es];
+    const aud = (sub.audioTopics || []).map(a => ({
+      id: a.id,
+      kind: "audio",
+      label: "Speaking · Có MP3",
+      subjectTag: a.subject,
+      front: `${a.title}\n${a.prompt || ""}`,
+      back: String(a.script || "").replace(/\{\{|\}\}/g, ""),
+      tip: "Vào tab Nghe & Nói để nghe audio gốc (0.75× / 1× / 1.25×)."
+    }));
+    return [...mcq, ...sa, ...es, ...aud];
   }
 
   function getSubjectStats(sub) {
@@ -286,7 +295,8 @@
     );
     const saTotal = (sub.shortAnswers || []).filter(s => !s.missing).length;
     const esTotal = (sub.essays || []).length;
-    return { total: deck.length, mastered, mcqTotal, mcqDone, mcqRight, tfTotal, tfRight, saTotal, esTotal };
+    const audioTotal = (sub.audioTopics || []).length;
+    return { total: deck.length, mastered, mcqTotal, mcqDone, mcqRight, tfTotal, tfRight, saTotal, esTotal, audioTotal };
   }
 
   // Router & view state
@@ -316,6 +326,7 @@
 
   function getAvailableTabs(sub) {
     const tabs = [{ id: "overview", label: "Mẹo nhớ" }];
+    if ((sub.audioTopics || []).length > 0) tabs.push({ id: "audio", label: "🎧 Nghe & Nói" });
     if (buildDeck(sub).length > 0) tabs.push({ id: "flashcards", label: "Flashcard" });
     if ((sub.mcq || []).length > 0) tabs.push({ id: "mcq", label: "Trắc nghiệm" });
     if ((sub.trueFalse || []).length > 0) tabs.push({ id: "tf", label: "Đúng / Sai" });
@@ -535,6 +546,11 @@
           hits.push({ subId: sub.id, subTitle: sub.title, tab: "essay", label: `Câu ${e.num} · Tự luận`, text: e.question });
         }
       }
+      for (const a of (sub.audioTopics || [])) {
+        if ((a.title + " " + (a.prompt || "") + " " + (a.script || "")).toLowerCase().includes(kw)) {
+          hits.push({ subId: sub.id, subTitle: sub.title, tab: "audio", label: "Nghe & Nói (MP3)", text: a.title });
+        }
+      }
       if (hits.length >= 25) break;
     }
     return hits.slice(0, 20);
@@ -559,6 +575,7 @@
             <span class="badge ${pct === 100 ? "badge-ok" : ""}">${pct}%</span>
           </div>
           <div class="subject-counts">
+            ${st.audioTotal ? `<span class="mini-chip">🎧 ${st.audioTotal} MP3</span>` : ""}
             ${st.mcqTotal ? `<span class="mini-chip">${st.mcqTotal} TN</span>` : ""}
             ${st.tfTotal ? `<span class="mini-chip">${st.tfTotal} ý Đ/S</span>` : ""}
             ${st.saTotal ? `<span class="mini-chip">${st.saTotal} Ngắn</span>` : ""}
@@ -682,7 +699,8 @@
           <div><strong>Che từ khóa Tự luận &amp; Thi thử (10 phút):</strong> Nhớ công thức viết tắt, chạm mở từng ô từ khóa, rồi bấm Thi thử bấm giờ để chốt bài.</div>
         </div>
         <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;">
-          <button class="btn btn-primary" data-jump="flashcards">Bắt đầu Flashcard</button>
+          ${st.audioTotal ? `<button class="btn btn-primary" data-jump="audio">🎧 Nghe &amp; Nói (${st.audioTotal} MP3)</button>` : ""}
+          <button class="btn ${st.audioTotal ? "" : "btn-primary"}" data-jump="flashcards">Bắt đầu Flashcard</button>
           ${st.mcqTotal >= 4 ? `<button class="btn" id="btn-start-exam">⏱ Thi thử nhanh (${Math.min(10, st.mcqTotal)} câu)</button>` : ""}
         </div>
       </div>
@@ -859,6 +877,7 @@
           <span class="timer-pill ${examState.secLeft <= 30 ? "danger" : ""}" id="exam-timer">⏱ ${formatTime(examState.secLeft)}</span>
         </div>
         <div class="q-stem">${escapeHtml(q.question)}</div>
+        ${q.passage ? `<details class="passage-box"><summary>📖 Xem đoạn văn / bài đọc</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
         <div class="opt-list">
           ${q.options.map((opt, idx) => `
             <button class="opt-btn ${picked === idx ? "correct" : ""}" data-exam-opt="${idx}" style="${picked === idx ? "background:var(--accent-soft); border-color:var(--accent); color:var(--accent);" : ""}">
@@ -942,10 +961,22 @@
 
       <div class="card">
         <div class="quiz-progress">
-          <span>Câu <strong>${quizIndex + 1}</strong>/${quizOrder.length} (Câu ${q.num} trong đề)</span>
-          <span>Đúng: <strong>${correctInSet}</strong>/${answeredInSet}</span>
+          <span>Câu <strong>${quizIndex + 1}</strong>/${quizOrder.length} (Câu ${q.num})</span>
+          <div style="display:flex; align-items:center; gap:8px;">
+            ${quizOrder.length > 10 ? `
+              <select class="q-jump-select" id="q-jump-select" aria-label="Nhảy nhanh tới câu">
+                ${quizOrder.map((id, i) => {
+                  const qq = sub.mcq.find(x => x.id === id);
+                  const mark = st.mcqAnswers[id] === qq.answer ? "✓ " : (typeof st.mcqAnswers[id] === "number" ? "✗ " : "");
+                  return `<option value="${i}" ${i === quizIndex ? "selected" : ""}>${mark}Câu ${escapeHtml(qq.num)}</option>`;
+                }).join("")}
+              </select>
+            ` : ""}
+            <span>Đúng: <strong>${correctInSet}</strong>/${answeredInSet}</span>
+          </div>
         </div>
         <div>${tagBadge(sub, q.subject)}</div>
+        ${q.passage ? `<details class="passage-box" open><summary>📖 Đoạn văn / bài đọc (chạm để thu gọn)</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
         <div class="q-stem">${escapeHtml(q.question)}</div>
         <div class="opt-list">${optsHtml}</div>
         ${hasPicked ? `
@@ -1065,6 +1096,66 @@
     `;
   }
 
+  function renderAudioTopics(sub) {
+    const st = getSubState(sub.id);
+    const list = sub.audioTopics || [];
+    const cardsHtml = list.map(a => {
+      const done = !!st.mastered[a.id];
+      return `
+        <div class="card" data-audio-card="${escapeHtml(a.id)}">
+          <div class="sa-head">
+            <div>
+              ${tagBadge(sub, a.subject)}
+              <strong style="margin-left:6px;">${escapeHtml(a.title)}</strong>
+            </div>
+            ${done ? `<span class="badge badge-ok">Đã thuộc</span>` : ""}
+          </div>
+          ${a.prompt ? `<p class="small-muted" style="margin:6px 0 0;">${escapeHtml(a.prompt)}</p>` : ""}
+
+          <div class="audio-player-wrap">
+            <audio controls preload="none" src="${escapeHtml(a.audioSrc)}" id="aud-${escapeHtml(a.id)}">
+              Trình duyệt không hỗ trợ phát MP3.
+            </audio>
+            <div class="speed-row">
+              <span class="small-muted">Tốc độ:</span>
+              <button type="button" class="speed-btn" data-speed="0.75" data-aud="aud-${escapeHtml(a.id)}">0.75×</button>
+              <button type="button" class="speed-btn active" data-speed="1" data-aud="aud-${escapeHtml(a.id)}">1×</button>
+              <button type="button" class="speed-btn" data-speed="1.25" data-aud="aud-${escapeHtml(a.id)}">1.25×</button>
+            </div>
+          </div>
+
+          <div class="script-box">${renderClozeHtml(a.script || "")}</div>
+
+          ${(a.qa || []).length ? `
+            <details class="qa-details">
+              <summary>💬 Câu hỏi phỏng vấn Part 1 &amp; Part 3 (${a.qa.length} câu)</summary>
+              ${a.qa.map(item => `
+                <div class="qa-item">
+                  <div class="qa-q">${escapeHtml(item.part)}: ${escapeHtml(item.q)}</div>
+                  <div class="qa-a">→ ${escapeHtml(item.a)}</div>
+                </div>
+              `).join("")}
+            </details>
+          ` : ""}
+
+          <div class="essay-actions">
+            <button class="btn btn-sm ${done ? "btn-ok" : "btn-primary"}" data-toggle-master="${escapeHtml(a.id)}">${done ? "✓ Đã thuộc" : "Đánh dấu đã thuộc"}</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <div class="card" style="padding:10px 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="small-muted">Mẹo: Bật 0.75× vừa nghe vừa nhìn, sau đó che từ khóa để tự nói theo audio!</span>
+          <button class="btn btn-sm btn-primary" id="btn-toggle-cloze">${clozeHidden ? "Hiện hết từ khóa" : "Che hết để nhẩm"}</button>
+        </div>
+      </div>
+      ${cardsHtml}
+    `;
+  }
+
   function render() {
     renderHeader();
     const content = document.getElementById("app-content");
@@ -1082,6 +1173,7 @@
       return;
     }
     if (activeTab === "overview") content.innerHTML = renderOverview(sub);
+    else if (activeTab === "audio") content.innerHTML = renderAudioTopics(sub);
     else if (activeTab === "flashcards") content.innerHTML = renderFlashcards(sub);
     else if (activeTab === "mcq") content.innerHTML = renderMcq(sub);
     else if (activeTab === "tf") content.innerHTML = renderTrueFalse(sub);
@@ -1515,6 +1607,19 @@
       return;
     }
 
+    // Audio playback speed
+    const speedBtn = t.closest(".speed-btn");
+    if (speedBtn) {
+      const audEl = document.getElementById(speedBtn.dataset.aud);
+      if (audEl) {
+        audEl.playbackRate = Number(speedBtn.dataset.speed) || 1;
+        const row = speedBtn.closest(".speed-row");
+        if (row) row.querySelectorAll(".speed-btn").forEach(b => b.classList.toggle("active", b === speedBtn));
+        showToast(`Tốc độ phát: ${speedBtn.dataset.speed}×`);
+      }
+      return;
+    }
+
     // Short & Essay cloze
     if (t.id === "btn-toggle-cloze") {
       clozeHidden = !clozeHidden;
@@ -1531,6 +1636,18 @@
       else { st.mastered[id] = true; clearReminder(sub.id, id); showToast("Đã đánh dấu thuộc ✓"); }
       saveState(true);
       render();
+    }
+  });
+
+  // Jump dropdown inside MCQ with many questions
+  document.getElementById("app-content").addEventListener("change", e => {
+    if (e.target.id === "q-jump-select") {
+      const idx = Number(e.target.value);
+      if (!Number.isNaN(idx) && idx >= 0 && idx < quizOrder.length) {
+        quizIndex = idx;
+        render();
+        recordStudyAction(quizOrder[quizIndex]);
+      }
     }
   });
 
