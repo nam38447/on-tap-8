@@ -1,4 +1,4 @@
-# Kho Ôn tập Lớp 8 — Web học thuộc đa môn
+# Ôn tập tổng hợp lớp 8
 
 Website tĩnh (HTML/CSS/JS thuần, **không cần build**) giúp học thuộc nhanh nhiều môn lớp 8:
 - **Trang chủ đa môn:** thanh tiến độ từng môn, chuỗi ngày học (streak), tìm kiếm câu hỏi xuyên suốt mọi môn.

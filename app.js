@@ -480,7 +480,7 @@
             <div class="brand-wrap">
               <div class="brand-logo">ÔN8</div>
               <div style="min-width:0;">
-                <h1 class="app-title">Kho Ôn tập Lớp 8</h1>
+                <h1 class="app-title">Ôn tập tổng hợp lớp 8</h1>
                 <p class="app-subtitle">${SUBJECTS.length} môn đã sẵn sàng · Lưu tiến độ tự động</p>
               </div>
             </div>
@@ -619,7 +619,7 @@
 
     return `
       <div class="hero">
-        <h2>Trung tâm Ôn tập Lớp 8</h2>
+        <h2>Ôn tập tổng hợp lớp 8</h2>
         <p>Chọn môn để học bằng Flashcard 3D, Trắc nghiệm trộn, Đúng/Sai, Thi thử bấm giờ và Che từ khóa Tự luận.</p>
       </div>
       ${renderTempSavePill()}
