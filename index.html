@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <title>Ôn tập Lớp 8 — Web học thuộc đa môn</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="app-header" id="app-header"></header>
+  <main id="app-content"></main>
+
+  <div class="modal-backdrop hidden" id="modal-root" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modal-title"></h3>
+        <button class="modal-close" id="modal-close" aria-label="Đóng">×</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Danh sách môn học (thêm môn mới chỉ cần thêm 1 dòng <script> ở dưới) -->
+  <script src="subjects/registry.js"></script>
+  <script src="subjects/su-dia-8.js"></script>
+
+  <script src="app.js"></script>
+</body>
+</html>

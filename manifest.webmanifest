@@ -1,0 +1,17 @@
+{
+  "name": "Ôn tập Lớp 8 — Đa môn",
+  "short_name": "Ôn tập 8",
+  "description": "Web ôn tập đa môn lớp 8: Flashcard, Trắc nghiệm, Đúng/Sai và Che từ khóa Tự luận.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f5f3ee",
+  "theme_color": "#1d4ed8",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
