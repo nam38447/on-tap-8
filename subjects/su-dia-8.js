@@ -4,8 +4,7 @@ window.registerSubject({
   term: "Cuối kì 1",
   icon: "🌏",
   accent: "#b45309",
-  description: "Đề cương 43 câu: Trắc nghiệm, Đúng/Sai, Trả lời ngắn và Tự luận.",
-  notice: "<strong>Lưu ý đối chiếu đề giấy:</strong> Đã bổ sung đầy đủ <strong>Câu 25e, 26–34</strong> từ ảnh chụp rõ. Chỉ còn <strong>Câu 40–43</strong> (trang cuối) trước đó bị mờ — nếu tiện bạn chụp rõ lại trang cuối để đối chiếu từng chữ (đặc biệt số <strong>3 147 m</strong> ở Câu 41).",
+  description: "Đề cương 43 câu: Trắc nghiệm, Đúng/Sai, Trả lời ngắn và Tự luận (đã đối chiếu đủ 100% file Word gốc).",
   tags: {
     hist: { label: "Lịch sử", fg: "#9a3412", bg: "#ffedd5", darkFg: "#fdba74", darkBg: "#431407" },
     geo:  { label: "Địa lí",  fg: "#065f46", bg: "#d1fae5", darkFg: "#6ee7b7", darkBg: "#064e3b" }
@@ -485,7 +484,7 @@ window.registerSubject({
       shortPlain: "1. Nguồn Tây Tạng (băng tuyết tan), lưu vực rất lớn.\n2. Biển Hồ giữ nước mùa lũ, cấp nước mùa cạn.\n3. Sông Hồng dạng nan quạt, thiếu hồ lớn → lũ lên đột ngột.\n4. Mê Công dạng lông chim cân đối + đồng bằng rộng, bằng phẳng → thoát lũ chậm, đều."
     },
     {
-      id: "es40", num: 40, pts: "0,5 đ", subject: "geo", blurNote: true,
+      id: "es40", num: 40, pts: "0,5 đ", subject: "geo",
       question: "Tại sao vùng biển và các đảo nước ta có biên độ nhiệt độ năm nhỏ hơn so với vùng đất liền cùng vĩ độ?",
       mnemonic: "CHẬM – MÁT/ẤM – ĐIỀU HÒA",
       bullets: [
@@ -495,7 +494,7 @@ window.registerSubject({
       shortPlain: "Nước biển hấp thụ và tỏa nhiệt chậm hơn mặt đất → hạ mát hơn, đông ấm hơn → tính điều hòa của biển làm biên độ nhiệt năm nhỏ hơn đất liền."
     },
     {
-      id: "es41", num: 41, pts: "0,5 đ", subject: "geo", blurNote: true,
+      id: "es41", num: 41, pts: "0,5 đ", subject: "geo",
       question: "Vì sao dãy Hoàng Liên Sơn có đầy đủ các đai khí hậu từ nhiệt đới gió mùa đến ôn đới gió mùa trên núi, trong khi các vùng núi thấp ở Đông Bắc chỉ có đai nhiệt đới và cận nhiệt đới?",
       mnemonic: "3 147 m / 100 m = -0,6°C  vs  < 2 600 m",
       bullets: [
@@ -505,7 +504,7 @@ window.registerSubject({
       shortPlain: "1. Hoàng Liên Sơn cao nhất (Phan-xi-păng 3 147 m); lên 100 m giảm 0,6°C → đủ 3 đai cao.\n2. Đông Bắc chủ yếu núi thấp & trung bình (< 2 600 m) → thiếu đai ôn đới trên núi."
     },
     {
-      id: "es42", num: 42, pts: "0,5 đ", subject: "hist", blurNote: true,
+      id: "es42", num: 42, pts: "0,5 đ", subject: "hist",
       question: "Vì sao từ nửa sau thế kỉ XVI đến giữa thế kỉ XIX, các nước Đông Nam Á đều lần lượt trở thành đối tượng xâm lược của thực dân phương Tây?",
       mnemonic: "KHÁCH QUAN (Tây mạnh, Á giàu) + CHỦ QUAN (PK suy yếu)",
       bullets: [
@@ -515,7 +514,7 @@ window.registerSubject({
       shortPlain: "1. Khách quan: Phương Tây mạnh, cần thị trường/nguyên liệu/thuộc địa; Đông Nam Á giàu tài nguyên, vị trí chiến lược.\n2. Chủ quan: Phong kiến khủng hoảng, suy yếu, chia rẽ → không đủ sức kháng cự."
     },
     {
-      id: "es43", num: 43, pts: "0,5 đ", subject: "hist", blurNote: true,
+      id: "es43", num: 43, pts: "0,5 đ", subject: "hist",
       question: "Nhiều làng nghề thủ công của nước ta hình thành và khởi sắc từ các thế kỉ XVI – XVIII (như gốm Bát Tràng, dệt lụa, rèn sắt…) đến nay vẫn tồn tại. Theo em, cần làm gì để vừa bảo tồn nét truyền thống vừa phát triển kinh tế cho các làng nghề hiện nay?",
       mnemonic: "BẢO (truyền thống) – ĐỔI (kinh tế)",
       bullets: [
