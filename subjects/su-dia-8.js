@@ -5,7 +5,7 @@ window.registerSubject({
   icon: "🌏",
   accent: "#b45309",
   description: "Đề cương 43 câu: Trắc nghiệm, Đúng/Sai, Trả lời ngắn và Tự luận.",
-  notice: "<strong>Lưu ý đối chiếu đề giấy:</strong> Phần lớn ảnh 5 & 7 bị mờ khi chụp — đã lọc nét khôi phục được gần như đủ câu 27–33 và 40–43. Nên kiểm tra lại: <strong>Câu 34</strong> (bị cắt mép dưới ảnh 5), nửa đầu <strong>Câu 25e</strong> (mép trên ảnh 4), con số <strong>Câu 33</strong> (1 500–2 000 mm/năm) và <strong>Câu 41</strong> (3 147 m).",
+  notice: "<strong>Lưu ý đối chiếu đề giấy:</strong> Đã bổ sung đầy đủ <strong>Câu 25e, 26–34</strong> từ ảnh chụp rõ. Chỉ còn <strong>Câu 40–43</strong> (trang cuối) trước đó bị mờ — nếu tiện bạn chụp rõ lại trang cuối để đối chiếu từng chữ (đặc biệt số <strong>3 147 m</strong> ở Câu 41).",
   tags: {
     hist: { label: "Lịch sử", fg: "#9a3412", bg: "#ffedd5", darkFg: "#fdba74", darkBg: "#431407" },
     geo:  { label: "Địa lí",  fg: "#065f46", bg: "#d1fae5", darkFg: "#6ee7b7", darkBg: "#064e3b" }
@@ -53,7 +53,7 @@ window.registerSubject({
         "Tính chất chung: Nhiệt đới ẩm gió mùa.",
         "Số liệu nhớ thuộc lòng: nhiệt độ TB > 20°C | độ ẩm > 80% | mưa 1 500–2 000 mm/năm | nắng 1 400–3 000 giờ/năm.",
         "Biểu đồ khí hậu: mùa mưa là tháng có lượng mưa TB > 100 mm.",
-        "Phân hóa: 3 hướng (Bắc–Nam, Đông–Tây, theo độ cao); từ Bắc vào Nam có 2 miền khí hậu chính.",
+        "Phân hóa: 3 hướng (Bắc–Nam, Đông–Tây, theo độ cao); từ Bắc vào Nam có 2 miền khí hậu chính; 2 mùa gió chính (gió mùa mùa đông & gió mùa mùa hạ).",
         "Du lịch: biển miền Bắc sôi động mùa hạ, miền Nam quanh năm; Sa Pa & Đà Lạt mát quanh năm nhờ độ cao.",
         "Biển & đảo có biên độ nhiệt năm nhỏ hơn đất liền: nước nóng chậm, nguội chậm → điều hòa nhiệt."
       ]
@@ -332,13 +332,13 @@ window.registerSubject({
       id: "tf25", num: 25, subject: "hist",
       title: "Câu 25 — Phong trào Tây Sơn",
       quote: "“Mùa xuân năm 1771, ba anh em Nguyễn Nhạc, Nguyễn Huệ, Nguyễn Lữ dựng cờ khởi nghĩa ở Tây Sơn thượng đạo (nay thuộc Gia Lai). Từ cuộc nổi dậy chống lại sự áp bức của chính quyền chúa Nguyễn, phong trào nhanh chóng phát triển, lần lượt lật đổ các tập đoàn phong kiến Nguyễn, Trịnh, Lê và đánh tan quân xâm lược Xiêm, Thanh, lập nên những chiến công hiển hách trong lịch sử dân tộc.”",
-      note: "Lưu ý: ý e) bị cắt phần đầu ở mép trên ảnh 4; trên tờ gốc nhãn h) và g) bị in đảo thứ tự.",
+      note: "Lưu ý: trên tờ gốc nhãn h) và g) bị in đảo thứ tự.",
       items: [
         { k: "a", text: "Khởi nghĩa Tây Sơn bùng nổ vào năm 1771 tại vùng Tây Sơn thượng đạo.", ans: true, why: "Đúng trực tiếp theo đoạn tư liệu." },
         { k: "b", text: "Mục tiêu ban đầu của nghĩa quân Tây Sơn là đánh đuổi quân xâm lược nhà Thanh.", ans: false, why: "Sai — mục tiêu ban đầu là chống lại sự áp bức của chính quyền chúa Nguyễn." },
         { k: "c", text: "Phong trào Tây Sơn đã xóa bỏ ranh giới chia cắt Đàng Trong – Đàng Ngoài, bước đầu thống nhất đất nước.", ans: true, why: "Đúng — lật đổ họ Nguyễn, họ Trịnh và nhà Lê." },
         { k: "d", text: "Thắng lợi của phong trào Tây Sơn chỉ mang ý nghĩa lật đổ chế độ phong kiến thối nát trong nước.", ans: false, why: "Sai vì từ “chỉ” — còn đánh tan quân Xiêm, Thanh, bảo vệ độc lập dân tộc." },
-        { k: "e*", text: "[bị cắt phần đầu] “…tạo điều kiện để nghĩa quân gắn kết với đồng [bào các dân tộc thiểu số…] mở rộng xuống vùng đồng bằng Đàng Trong.”", ans: true, why: "Đúng theo chữ Đ viết tay trên đề gốc (nên đối chiếu lại dòng đầu trang 4)." },
+        { k: "e", text: "Từ Tây Sơn thượng đạo tạo điều kiện để nghĩa quân gắn kết với đồng bào các dân tộc thiểu số, xây dựng căn cứ địa vững chắc trước khi mở rộng xuống vùng đồng bằng Đàng Trong.", ans: true, why: "Đúng — tận dụng địa bàn rừng núi thuận lợi xây dựng căn cứ ban đầu." },
         { k: "f", text: "Phong trào Tây Sơn không dừng lại ở việc lật đổ chúa Nguyễn ở Đàng Trong mà còn biến một cuộc khởi nghĩa địa phương thành phong trào đấu tranh mang tầm vóc toàn quốc.", ans: true, why: "Đúng — vươn ra cả Đàng Ngoài và chống ngoại xâm." },
         { k: "h", text: "Nhờ đánh tan quân xâm lược Xiêm năm 1785 ở phía Nam và quân Thanh năm 1789 ở phía Bắc, phong trào Tây Sơn đã giữ vững chủ quyền, độc lập dân tộc trong bối cảnh đất nước đứng trước nguy cơ ngoại xâm.", ans: true, why: "Đúng (mốc cần thuộc: Xiêm 1785, Thanh 1789)." },
         { k: "g", text: "Phong trào Tây Sơn không chỉ mang tính chất nông dân chống áp bức, bóc lột mà còn hòa quyện sâu sắc với nhiệm vụ giải phóng dân tộc và thống nhất đất nước.", ans: true, why: "Đúng — kết hợp hai nhiệm vụ giai cấp và dân tộc." }
@@ -363,7 +363,6 @@ window.registerSubject({
       id: "tf27", num: 27, subject: "geo",
       title: "Câu 27 — Khí hậu với du lịch và giao thông vận tải",
       quote: "“Khí hậu ảnh hưởng rõ rệt đến hoạt động du lịch và giao thông vận tải ở nước ta. Du lịch biển ở miền Bắc phát triển mạnh vào mùa hạ, còn ở miền Nam diễn ra quanh năm. Các vùng núi cao như Sa Pa, Đà Lạt mát mẻ, thuận lợi cho du lịch nghỉ dưỡng. Mưa bão, sương mù làm gián đoạn giao thông.”",
-      note: "Ý c–g được khôi phục từ ảnh 5 bị mờ, nên đối chiếu lại đề giấy.",
       items: [
         { k: "a", text: "Hoạt động du lịch biển ở miền Bắc diễn ra sôi động quanh năm.", ans: false, why: "Sai — miền Bắc có mùa đông lạnh, chỉ phát triển mạnh vào mùa hạ." },
         { k: "b", text: "Sa Pa và Đà Lạt có khí hậu mát mẻ quanh năm nhờ phân hóa theo độ cao.", ans: true, why: "Đúng — càng lên cao nhiệt độ càng giảm." },
@@ -378,7 +377,6 @@ window.registerSubject({
       id: "tf28", num: 28, subject: "geo",
       title: "Câu 28 — Tài nguyên nước và sử dụng tổng hợp",
       quote: "“Tài nguyên nước ở nước ta có vai trò quan trọng trong nông nghiệp, công nghiệp, giao thông và du lịch. Việc sử dụng tổng hợp tài nguyên nước tại các lưu vực sông giúp khai thác hiệu quả nguồn nước cho thủy điện, tưới tiêu, cấp nước sinh hoạt, đồng thời hạn chế lũ lụt và bảo vệ môi trường.”",
-      note: "Câu này được khôi phục từ ảnh 5 bị mờ, nên đối chiếu lại đề giấy.",
       items: [
         { k: "a", text: "Hệ thống sông ngòi cung cấp nước tưới quan trọng cho sản xuất nông nghiệp.", ans: true, why: "Đúng — tưới tiêu cho nông nghiệp." },
         { k: "b", text: "Sử dụng tổng hợp tài nguyên nước chỉ tập trung vào mục đích phát triển thủy điện.", ans: false, why: "Sai vì từ “chỉ” — phục vụ tổng hợp nhiều mục đích." },
@@ -394,46 +392,46 @@ window.registerSubject({
 
   shortAnswers: [
     {
-      id: "sa29", num: 29, subject: "geo", blurNote: true,
+      id: "sa29", num: 29, subject: "geo",
       question: "Độ ẩm không khí trung bình năm của nước ta là bao nhiêu?",
       answerHtml: "{{Trên 80%}}.",
       answerPlain: "Trên 80%.",
       tip: "Ẩm cao vì giáp Biển Đông."
     },
     {
-      id: "sa30", num: 30, subject: "geo", blurNote: true,
+      id: "sa30", num: 30, subject: "geo",
       question: "Khí hậu nước ta phân hóa đa dạng theo mấy hướng chính?",
       answerHtml: "{{3 hướng}} ({{Bắc – Nam}}, {{Đông – Tây}}, {{theo độ cao}}).",
       answerPlain: "3 hướng (Bắc – Nam, Đông – Tây, theo độ cao).",
       tip: "Nhớ 3 chiều không gian: Dọc (B-N) – Ngang (Đ-T) – Lên cao."
     },
     {
-      id: "sa31", num: 31, subject: "geo", blurNote: true,
+      id: "sa31", num: 31, subject: "geo",
       question: "Tính chất cơ bản chung của khí hậu nước ta là gì?",
       answerHtml: "{{Nhiệt đới ẩm gió mùa}}.",
       answerPlain: "Nhiệt đới ẩm gió mùa.",
       tip: "Cụm từ vàng 5 chữ, giống Câu 7."
     },
     {
-      id: "sa32", num: 32, subject: "geo", blurNote: true,
+      id: "sa32", num: 32, subject: "geo",
       question: "Từ Bắc vào Nam, khí hậu nước ta được chia thành mấy miền khí hậu chính?",
       answerHtml: "{{2 miền}} ({{miền khí hậu phía Bắc}} và {{miền khí hậu phía Nam}}).",
       answerPlain: "2 miền (miền khí hậu phía Bắc và miền khí hậu phía Nam).",
       tip: "Ranh giới dãy Bạch Mã."
     },
     {
-      id: "sa33", num: 33, subject: "geo", blurNote: true,
-      question: "Lượng mưa trung bình hằng năm ở nước ta phổ biến từ khoảng bao nhiêu mm?",
-      answerHtml: "Từ {{1 500}} đến {{2 000 mm/năm}}.",
-      answerPlain: "Từ 1 500 đến 2 000 mm/năm (cần đối chiếu lại ảnh gốc mờ).",
-      tip: "Nhớ cặp số: mưa 1 500–2 000, nắng 1 400–3 000."
+      id: "sa33", num: 33, subject: "geo",
+      question: "Lượng mưa trung bình hằng năm ở nước ta phổ biến đạt khoảng bao nhiêu mm?",
+      answerHtml: "Từ {{1.500}} đến {{2.000 mm/năm}}.",
+      answerPlain: "Từ 1.500 đến 2.000 mm/năm.",
+      tip: "Nhớ cặp số: mưa 1.500–2.000, nắng 1.400–3.000."
     },
     {
-      id: "sa34", num: 34, subject: "geo", missing: true,
-      question: "Câu 34 — Bị cắt mất ở mép dưới ảnh 5",
-      answerHtml: "Chưa đọc được nội dung câu 34. Em chụp lại rõ phần cuối trang 5 để bổ sung nhé.",
-      answerPlain: "Bị cắt mép ảnh 5 — cần chụp lại.",
-      tip: ""
+      id: "sa34", num: 34, subject: "geo",
+      question: "Hoạt động của gió mùa ở nước ta tạo nên mấy mùa gió chính trong năm?",
+      answerHtml: "{{Hai mùa}}: {{gió mùa mùa đông}} và {{gió mùa mùa hạ}}.",
+      answerPlain: "Hai mùa: gió mùa mùa đông và gió mùa mùa hạ.",
+      tip: "1 năm có 2 mùa gió chính đối lập: Đông và Hạ."
     },
     {
       id: "sa35", num: 35, subject: "geo",
