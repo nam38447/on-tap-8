@@ -13,6 +13,5 @@ window.PLANNED_SUBJECTS = [
   { id: "toan-8", name: "Toán 8", icon: "📐", accent: "#2563eb", desc: "Đại số & Hình học" },
   { id: "ngu-van-8", name: "Ngữ văn 8", icon: "📖", accent: "#be123c", desc: "Đọc hiểu, Thực hành TV & Làm văn" },
   { id: "gdcd-8", name: "GDCD 8", icon: "⚖️", accent: "#ca8a04", desc: "Lí thuyết & Tình huống" },
-  { id: "tin-hoc-8", name: "Tin học 8", icon: "💻", accent: "#0284c7", desc: "Kiến thức & Bài tập" },
-  { id: "cong-nghe-8", name: "Công nghệ 8", icon: "⚙️", accent: "#475569", desc: "Đề cương ôn tập" }
+  { id: "tin-hoc-8", name: "Tin học 8", icon: "💻", accent: "#0284c7", desc: "Kiến thức & Bài tập" }
 ];
