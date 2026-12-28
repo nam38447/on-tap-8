@@ -134,18 +134,29 @@
     return clean.length > max ? clean.slice(0, max - 1).trimEnd() + "…" : clean;
   }
 
+  function typesetMath(el) {
+    if (!el || !window.MathJax || !window.MathJax.typesetPromise) return;
+    try {
+      if (window.MathJax.typesetClear) window.MathJax.typesetClear([el]);
+      window.MathJax.typesetPromise([el]).catch(() => {});
+    } catch (_) {}
+  }
+
   function queueWrongReminder(sub, itemId, label, qText, cueText) {
     if (!state.reminders) state.reminders = {};
     const key = `${sub.id}:${itemId}`;
     const existing = state.reminders[key];
+    const hasMath = !!sub.hasMath;
     // Keep shown count if already queued so it never exceeds MAX_REMINDER_SHOWS
+    // Avoid truncating LaTeX mid-formula when hasMath is true
     state.reminders[key] = {
       key,
       subId: sub.id,
       itemId,
+      hasMath,
       label: label || "",
-      q: shortText(qText, 88),
-      cue: shortText(cueText, 92),
+      q: hasMath ? String(qText || "").trim() : shortText(qText, 88),
+      cue: hasMath ? String(cueText || "").trim() : shortText(cueText, 92),
       shown: existing ? existing.shown : 0,
       lastShownAt: existing ? existing.lastShownAt : 0
     };
@@ -188,6 +199,7 @@
     el.classList.remove("show");
     void el.offsetWidth; // restart progress bar animation
     el.classList.add("show");
+    if (entry.hasMath) typesetMath(el);
 
     clearTimeout(bannerHideTimer);
     bannerHideTimer = setTimeout(() => {
@@ -936,7 +948,7 @@
     const q = sub.mcq.find(x => x.id === examState.ids[examState.index]);
     const picked = examState.answers[q.id];
     const isLast = examState.index === examState.ids.length - 1;
-    const topicLabel = (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Thi thử";
+    const topicLabel = q.topic || (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Thi thử";
     return `
       <div class="quiz-layout">
         <section class="quiz-main">
@@ -1096,7 +1108,7 @@
     const picked = st.mcqAnswers[q.id];
     const hasPicked = typeof picked === "number";
     const isLast = quizIndex === quizOrder.length - 1;
-    const topicLabel = (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Trắc nghiệm";
+    const topicLabel = q.topic || (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Trắc nghiệm";
 
     const optsHtml = q.options.map((opt, idx) => {
       let cls = "opt-btn";
@@ -1333,6 +1345,7 @@
     }
     if (examState && examState.subId === sub.id) {
       content.innerHTML = renderExam(sub);
+      if (sub.hasMath) typesetMath(content);
       return;
     }
     if (activeTab === "overview") content.innerHTML = renderOverview(sub);
@@ -1341,6 +1354,7 @@
     else if (activeTab === "mcq") content.innerHTML = renderMcq(sub);
     else if (activeTab === "tf") content.innerHTML = renderTrueFalse(sub);
     else if (activeTab === "essay") content.innerHTML = renderShortAndEssay(sub);
+    if (sub.hasMath) typesetMath(content);
   }
 
   function startExam(sub) {
@@ -1959,6 +1973,12 @@
   setInterval(() => {
     maybeShowReminderBanner("", true);
   }, 15000);
+
+  // Re-typeset MathJax once async script finishes loading
+  window._onMathJaxReady = () => {
+    const s = getCurrentSubject();
+    if (s && s.hasMath) typesetMath(document.getElementById("app-content"));
+  };
 
   // Boot
   parseHash();

@@ -11,6 +11,20 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css?v=9" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] },
+      svg: { fontCache: 'global' },
+      startup: {
+        typeset: false,
+        ready: function () {
+          MathJax.startup.defaultReady();
+          if (typeof window._onMathJaxReady === 'function') window._onMathJaxReady();
+        }
+      }
+    };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
 <body>
   <header class="app-header" id="app-header"></header>
@@ -34,13 +48,14 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Danh sách môn học (thêm môn mới chỉ cần thêm 1 dòng <script> ở dưới) -->
-  <script src="subjects/registry.js?v=9"></script>
+  <script src="subjects/registry.js?v=10"></script>
+  <script src="subjects/toan-8.js?v=10"></script>
   <script src="subjects/su-dia-8.js?v=6"></script>
   <script src="subjects/khtn-8.js?v=3"></script>
   <script src="subjects/tieng-anh-8.js?v=3"></script>
   <script src="subjects/cong-nghe-8.js?v=7"></script>
   <script src="subjects/tin-hoc-8.js?v=8"></script>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
