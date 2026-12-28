@@ -312,6 +312,8 @@
   let quizFilter = "all";
   let quizOrder = [];
   let quizIndex = 0;
+  let quizShuffled = false;
+  let quizSummaryOpen = false;
 
   let examState = null; // { subId, ids, index, answers, secLeft, finished, timerId }
   let clozeHidden = true;
@@ -379,6 +381,8 @@
     fcIndex = 0;
     fcFlipped = false;
     quizFilter = "all";
+    quizShuffled = false;
+    quizSummaryOpen = false;
     quizOrder = (sub.mcq || []).map(q => q.id);
     quizIndex = 0;
     confirmReset = false;
@@ -459,7 +463,7 @@
     document.body.removeChild(ta);
   }
 
-  // Header renderer
+  // Header renderer (exact Indigo-600 reference style)
   function renderHeader() {
     const header = document.getElementById("app-header");
     const sub = getCurrentSubject();
@@ -467,56 +471,60 @@
     if (!sub) {
       let totalAll = 0;
       let masteredAll = 0;
+      let mcqAll = 0;
       SUBJECTS.forEach(s => {
         const st = getSubjectStats(s);
         totalAll += st.total;
         masteredAll += st.mastered;
+        mcqAll += st.mcqTotal;
       });
       const pct = totalAll ? Math.round((masteredAll / totalAll) * 100) : 0;
       const streak = state.streak && state.streak.count ? state.streak.count : 0;
       header.innerHTML = `
         <div class="header-inner">
-          <div class="top-row">
-            <div class="brand-wrap">
-              <div class="brand-logo">ÔN8</div>
-              <div style="min-width:0;">
-                <h1 class="app-title">Ôn tập tổng hợp lớp 8</h1>
-                <p class="app-subtitle">${SUBJECTS.length} môn đã sẵn sàng · Lưu tiến độ tự động</p>
-              </div>
-            </div>
-            <div class="header-pills">
-              ${streak > 0 ? `<span class="streak-pill" title="Chuỗi ngày học liên tiếp">🔥 ${streak} ngày</span>` : ""}
-              <span class="mastery-pill">${masteredAll}/${totalAll} thuộc</span>
+          <div class="brand-wrap">
+            <div class="brand-logo" aria-hidden="true">8</div>
+            <div class="brand-text">
+              <h1 class="app-title">Ôn tập tổng hợp lớp 8</h1>
+              <p class="app-subtitle">${SUBJECTS.length} môn • ${mcqAll} câu trắc nghiệm • Đã thuộc ${masteredAll}/${totalAll}</p>
             </div>
           </div>
-          <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+          <div class="header-actions">
+            ${streak > 0 ? `<span class="hdr-streak" title="Chuỗi ngày học liên tiếp">🔥 ${streak}</span>` : ""}
+            <button type="button" class="hdr-btn hdr-btn-ghost" id="btn-hdr-share">Chia sẻ</button>
+            <button type="button" class="hdr-btn hdr-btn-amber" id="btn-hdr-reset">Làm lại</button>
+          </div>
         </div>
+        <div class="header-progress"><div class="header-progress-fill" style="width:${pct}%"></div></div>
       `;
       return;
     }
 
     const st = getSubjectStats(sub);
-    const pct = st.total ? Math.round((st.mastered / st.total) * 100) : 0;
+    const pct = activeTab === "mcq" && st.mcqTotal
+      ? Math.round((st.mcqDone / st.mcqTotal) * 100)
+      : (st.total ? Math.round((st.mastered / st.total) * 100) : 0);
     const tabs = getAvailableTabs(sub);
     header.innerHTML = `
       <div class="header-inner">
-        <div class="top-row">
-          <div class="brand-wrap">
-            <button class="back-btn" id="btn-go-home" aria-label="Quay lại danh sách môn">← Môn</button>
-            <div style="min-width:0;">
-              <h1 class="app-title">${escapeHtml(sub.icon || "📘")} ${escapeHtml(sub.title)}</h1>
-              <p class="app-subtitle">${escapeHtml(sub.term || "Ôn tập")} · ${st.total} thẻ học</p>
-            </div>
-          </div>
-          <div class="header-pills">
-            <span class="mastery-pill">${st.mastered}/${st.total} thuộc</span>
+        <div class="brand-wrap">
+          <button type="button" class="brand-logo" id="btn-go-home" aria-label="Quay lại danh sách môn" title="Về trang chủ">←</button>
+          <div class="brand-text">
+            <h1 class="app-title">${escapeHtml(sub.icon || "📘")} ${escapeHtml(sub.title)}</h1>
+            <p class="app-subtitle">${escapeHtml(sub.term || "Cuối kì 1")} • ${st.mcqTotal ? `${st.mcqTotal} câu TN` : `${st.total} thẻ`} • Đã thuộc ${st.mastered}/${st.total}</p>
           </div>
         </div>
-        <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+        <div class="header-actions">
+          <button type="button" class="hdr-btn hdr-btn-ghost" id="btn-hdr-share">Chia sẻ</button>
+          <button type="button" class="hdr-btn hdr-btn-amber" id="btn-hdr-reset">Làm lại</button>
+        </div>
+      </div>
+      <div class="header-tabs-wrap">
         <nav class="tabs" id="tabs" aria-label="Chế độ học">
-          ${tabs.map(t => `<button class="tab-btn ${activeTab === t.id && !examState ? "active" : ""}" data-tab="${t.id}">${escapeHtml(t.label)}</button>`).join("")}
+          ${tabs.map(t => `<button type="button" class="tab-btn ${activeTab === t.id && !examState ? "active" : ""}" data-tab="${t.id}">${escapeHtml(t.label)}</button>`).join("")}
         </nav>
       </div>
+      <div class="header-progress"><div class="header-progress-fill" style="width:${pct}%"></div></div>
     `;
   }
 
@@ -713,15 +721,9 @@
       ` : ""}
 
       <div class="card">
-        <h3 class="section-title" style="margin-bottom:6px;">Tiến độ môn này</h3>
-        <p class="small-muted" style="margin:0 0 8px;">Chỉ xóa tiến độ của riêng ${escapeHtml(sub.title)}, không ảnh hưởng môn khác.</p>
-        ${confirmReset ? `
-          <div class="inline-confirm">
-            <span>Xóa tiến độ môn ${escapeHtml(sub.title)}?</span>
-            <button class="btn btn-err btn-sm" id="confirm-reset-yes">Xóa</button>
-            <button class="btn btn-sm" id="confirm-reset-no">Hủy</button>
-          </div>
-        ` : `<button class="btn btn-sm" id="btn-ask-reset">Đặt lại môn này</button>`}
+        <h3 class="section-title" style="margin-bottom:0.35rem;">Tiến độ môn này</h3>
+        <p class="small-muted" style="margin:0 0 0.7rem;">Chỉ xóa tiến độ của riêng ${escapeHtml(sub.title)}, không ảnh hưởng môn khác.</p>
+        <button type="button" class="btn btn-sm" id="btn-ask-reset">Đặt lại môn này</button>
       </div>
     `;
   }
@@ -760,7 +762,7 @@
 
     if (!fcOrder.length) {
       return `
-        <div class="controls-row">${chips}</div>
+        <div class="filter-strip" style="margin-bottom:0.85rem;">${chips}</div>
         <div class="card empty-state">
           <p style="font-size:16px; font-weight:700; color:var(--ok-fg);">Bạn đã thuộc hết nhóm thẻ này!</p>
           <button class="btn btn-primary" data-fc-filter="all">Xem lại toàn bộ</button>
@@ -772,7 +774,7 @@
     const isMastered = !!st.mastered[card.id];
 
     return `
-      <div class="controls-row">
+      <div class="filter-strip" style="margin-bottom:0.85rem;">
         ${chips}
         <button class="chip-btn" id="btn-fc-shuffle">Xáo trộn</button>
       </div>
@@ -833,69 +835,146 @@
 
   function renderExam(sub) {
     const letters = ["A", "B", "C", "D", "E"];
+    let answered = 0;
+    let right = 0;
+    let wrong = 0;
+    examState.ids.forEach(id => {
+      const qq = sub.mcq.find(x => x.id === id);
+      const p = examState.answers[id];
+      if (typeof p === "number") {
+        answered++;
+        if (p === qq.answer) right++;
+        else wrong++;
+      }
+    });
+
+    const sidebarHtml = `
+      <aside class="quiz-aside">
+        <div class="nav-card">
+          <div class="nav-card-head">
+            <h3>Danh sách câu hỏi</h3>
+            <span>Bấm số để chuyển</span>
+          </div>
+          <div class="question-grid custom-scroll">
+            ${examState.ids.map((id, i) => {
+              const qq = sub.mcq.find(x => x.id === id);
+              const p = examState.answers[id];
+              let cls = "q-num-btn";
+              if (!examState.finished && i === examState.index) cls += " current";
+              else if (examState.finished) {
+                if (typeof p === "number") cls += (p === qq.answer ? " right" : " wrong");
+              } else if (typeof p === "number") {
+                cls += " picked";
+              }
+              return `<button type="button" class="${cls}" data-ex-jump="${i}">${i + 1}</button>`;
+            }).join("")}
+          </div>
+          <div class="nav-legend">
+            ${examState.finished ? `
+              <div class="legend-item"><span class="legend-dot dot-ok"></span> Đúng</div>
+              <div class="legend-item"><span class="legend-dot dot-err"></span> Sai</div>
+              <div class="legend-item"><span class="legend-dot dot-idle"></span> Bỏ trống</div>
+            ` : `
+              <div class="legend-item"><span class="legend-dot dot-cur"></span> Đang xem</div>
+              <div class="legend-item"><span class="legend-dot" style="background:var(--indigo-100); border:1px solid var(--indigo-300);"></span> Đã chọn</div>
+              <div class="legend-item"><span class="legend-dot dot-idle"></span> Chưa làm</div>
+            `}
+          </div>
+          ${examState.finished ? `
+            <button type="button" class="btn btn-dark" style="margin-top:1rem;" id="btn-exit-exam">Quay lại ôn tập</button>
+          ` : `
+            <button type="button" class="btn btn-dark" style="margin-top:1rem;" id="btn-ex-submit-now">Nộp bài &amp; Xem điểm</button>
+          `}
+        </div>
+      </aside>
+    `;
+
     if (examState.finished) {
-      let right = 0;
       const reviewRows = examState.ids.map((id, i) => {
         const q = sub.mcq.find(x => x.id === id);
         const picked = examState.answers[id];
         const ok = picked === q.answer;
-        if (ok) right++;
         return `
           <div class="tf-row" style="border-color:${ok ? "var(--ok-border)" : "var(--err-border)"};">
-            <div class="small-muted"><strong>Câu ${i + 1}</strong> (Câu ${q.num} đề gốc)</div>
-            <div style="font-weight:700; margin:3px 0;">${escapeHtml(q.question)}</div>
-            <div class="small-muted" style="color:${ok ? "var(--ok-fg)" : "var(--err-fg)"};">
-              ${ok ? `✓ Bạn chọn ${letters[picked]} — Chính xác!` : `✗ Bạn chọn ${typeof picked === "number" ? letters[picked] : "bỏ trống"} · Đáp án đúng: <strong>${letters[q.answer]}. ${escapeHtml(q.options[q.answer])}</strong>`}
+            <div class="small-muted"><strong>Câu ${i + 1}</strong> (Đề cương: Câu ${escapeHtml(q.num)})</div>
+            <div style="font-weight:600; color:var(--text-strong); margin:3px 0;">${escapeHtml(q.question)}</div>
+            <div class="small-muted" style="color:${ok ? "var(--ok-strong)" : "var(--err-strong)"};">
+              ${ok ? `✅ Bạn chọn ${letters[picked]} — Chính xác!` : `❌ Bạn chọn ${typeof picked === "number" ? letters[picked] : "bỏ trống"} • Đáp án đúng: <strong>${letters[q.answer]}. ${escapeHtml(q.options[q.answer])}</strong>`}
             </div>
           </div>
         `;
       }).join("");
       const score10 = ((right / examState.ids.length) * 10).toFixed(1);
+      const emoji = Number(score10) >= 8.5 ? "🏆" : Number(score10) >= 6.5 ? "🎉" : "💪";
       return `
-        <div class="card">
-          <h3 class="section-title">Kết quả Thi thử nhanh</h3>
-          <div class="stats-grid" style="margin-top:10px;">
-            <div class="stat-box"><div class="stat-num">${right}/${examState.ids.length}</div><div class="stat-label">Số câu đúng</div></div>
-            <div class="stat-box"><div class="stat-num">${score10}</div><div class="stat-label">Điểm quy đổi /10</div></div>
-            <div class="stat-box"><div class="stat-num">${formatTime(examState.secLeft)}</div><div class="stat-label">Thời gian còn</div></div>
-          </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-            <button class="btn btn-primary" id="btn-start-exam">Thi lại bộ mới</button>
-            <button class="btn" id="btn-exit-exam">Về màn ôn tập</button>
-          </div>
-          ${reviewRows}
+        <div class="quiz-layout">
+          <section class="quiz-main">
+            <div class="summary-card">
+              <div class="summary-emoji">${emoji}</div>
+              <h2>Hoàn thành bài thi thử!</h2>
+              <p class="sum-sub">Còn lại ${formatTime(examState.secLeft)} • Kết quả lượt làm bài của bạn.</p>
+              <div class="sum-grid">
+                <div class="sum-box"><div class="sum-lbl">Điểm (thang 10)</div><div class="sum-val">${score10}</div></div>
+                <div class="sum-box ok"><div class="sum-lbl">Số câu đúng</div><div class="sum-val">${right}</div></div>
+                <div class="sum-box err"><div class="sum-lbl">Số câu sai</div><div class="sum-val">${wrong}</div></div>
+              </div>
+              <div class="sum-actions">
+                <button type="button" class="btn btn-primary" id="btn-start-exam">Thi lại bộ mới</button>
+                <button type="button" class="btn" id="btn-exit-exam">Xem lại ôn tập</button>
+              </div>
+            </div>
+            <div class="card">
+              <h3 class="section-title" style="margin-bottom:0.75rem;">Chi tiết bài làm</h3>
+              ${reviewRows}
+            </div>
+          </section>
+          ${sidebarHtml}
         </div>
       `;
     }
 
     const q = sub.mcq.find(x => x.id === examState.ids[examState.index]);
     const picked = examState.answers[q.id];
+    const isLast = examState.index === examState.ids.length - 1;
+    const topicLabel = (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Thi thử";
     return `
-      <div class="card">
-        <div class="quiz-progress">
-          <span><strong>Thi thử câu ${examState.index + 1}/${examState.ids.length}</strong></span>
-          <span class="timer-pill ${examState.secLeft <= 30 ? "danger" : ""}" id="exam-timer">⏱ ${formatTime(examState.secLeft)}</span>
-        </div>
-        <div class="q-stem">${escapeHtml(q.question)}</div>
-        ${q.passage ? `<details class="passage-box"><summary>📖 Xem đoạn văn / bài đọc</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
-        <div class="opt-list">
-          ${q.options.map((opt, idx) => `
-            <button class="opt-btn ${picked === idx ? "correct" : ""}" data-exam-opt="${idx}" style="${picked === idx ? "background:var(--accent-soft); border-color:var(--accent); color:var(--accent);" : ""}">
-              <span class="opt-letter">${letters[idx]}</span>
-              <span>${escapeHtml(opt)}</span>
-            </button>
-          `).join("")}
-        </div>
-        <div class="fc-nav" style="margin-top:12px;">
-          <button class="btn" id="btn-ex-prev" ${examState.index <= 0 ? "disabled" : ""}>← Trước</button>
-          ${examState.index < examState.ids.length - 1
-            ? `<button class="btn btn-primary" id="btn-ex-next">Tiếp →</button>`
-            : `<button class="btn btn-ok" id="btn-ex-submit">Nộp bài</button>`}
-        </div>
-        <div style="display:flex; justify-content:space-between; margin-top:10px; gap:8px;">
-          <button class="btn btn-sm" id="btn-exit-exam">Thoát</button>
-          <button class="btn btn-sm btn-ok" id="btn-ex-submit-now">Nộp ngay (${Object.keys(examState.answers).length}/${examState.ids.length})</button>
-        </div>
+      <div class="quiz-layout">
+        <section class="quiz-main">
+          <div class="stats-bar">
+            <div class="stats-inline">
+              <div><span class="lbl">Đã làm:</span><span class="val">${answered}/${examState.ids.length}</span></div>
+              <div><span class="lbl">Còn lại:</span><span class="val">${examState.ids.length - answered}</span></div>
+            </div>
+            <div class="stats-bar-actions">
+              <span class="timer-pill ${examState.secLeft <= 30 ? "danger" : ""}" id="exam-timer">⏱ ${formatTime(examState.secLeft)}</span>
+              <button type="button" class="chip-btn" id="btn-exit-exam">Thoát</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="q-card-head">
+              <span class="q-badge">Thi thử ${examState.index + 1} / ${examState.ids.length} (Đề cương: Câu ${escapeHtml(q.num)})</span>
+              <span class="q-topic">${escapeHtml(topicLabel)}</span>
+            </div>
+            ${q.passage ? `<details class="passage-box"><summary>📖 Xem đoạn văn / bài đọc</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
+            <h2 class="q-stem">${escapeHtml(q.question)}</h2>
+            <div class="opt-list">
+              ${q.options.map((opt, idx) => `
+                <button type="button" class="opt-btn ${picked === idx ? "selected" : ""}" data-exam-opt="${idx}">
+                  <span class="opt-letter">${letters[idx]}</span>
+                  <span class="opt-text">${escapeHtml(opt)}</span>
+                </button>
+              `).join("")}
+            </div>
+            <div class="q-nav">
+              <button type="button" class="btn" id="btn-ex-prev" ${examState.index <= 0 ? "disabled" : ""}>← Câu trước</button>
+              ${isLast
+                ? `<button type="button" class="btn btn-emerald" id="btn-ex-submit">Xem kết quả</button>`
+                : `<button type="button" class="btn btn-primary" id="btn-ex-next">Câu tiếp →</button>`}
+            </div>
+          </div>
+        </section>
+        ${sidebarHtml}
       </div>
     `;
   }
@@ -916,15 +995,99 @@
       ...tagEntries.map(([k, v]) => [`tag:${k}`, v.label])
     ];
     const chips = filterList.map(([k, lbl]) =>
-      `<button class="chip-btn ${quizFilter === k ? "active" : ""}" data-qz-filter="${escapeHtml(k)}">${escapeHtml(lbl)}</button>`
+      `<button type="button" class="chip-btn ${quizFilter === k ? "active" : ""}" data-qz-filter="${escapeHtml(k)}">${escapeHtml(lbl)}</button>`
     ).join("");
 
     if (!quizOrder.length) {
       return `
-        <div class="controls-row">${chips}</div>
-        <div class="card empty-state">
-          <p style="font-size:15px; font-weight:700; color:var(--ok-fg);">Không còn câu nào làm sai!</p>
-          <button class="btn btn-primary" data-qz-filter="all">Làm lại tất cả</button>
+        <div class="stats-bar" style="margin-bottom:1rem;">
+          <div class="filter-strip">${chips}</div>
+        </div>
+        <div class="summary-card">
+          <div class="summary-emoji">🎉</div>
+          <h2>Không còn câu nào làm sai!</h2>
+          <p class="sum-sub">Bạn đã xử lý xong toàn bộ câu sai của môn này.</p>
+          <div class="sum-actions" style="margin-top:1.25rem;">
+            <button type="button" class="btn btn-primary" data-qz-filter="all">Làm lại tất cả</button>
+          </div>
+        </div>
+      `;
+    }
+
+    let answeredInSet = 0;
+    let correctInSet = 0;
+    let wrongInSet = 0;
+    quizOrder.forEach(id => {
+      const qq = sub.mcq.find(x => x.id === id);
+      const p = st.mcqAnswers[id];
+      if (typeof p === "number") {
+        answeredInSet++;
+        if (p === qq.answer) correctInSet++;
+        else wrongInSet++;
+      }
+    });
+
+    const letters = ["A", "B", "C", "D", "E"];
+    const sidebarHtml = `
+      <aside class="quiz-aside">
+        <div class="nav-card">
+          <div class="nav-card-head">
+            <h3>Danh sách câu hỏi</h3>
+            <span>Bấm số để chuyển</span>
+          </div>
+          <div class="question-grid custom-scroll">
+            ${quizOrder.map((id, i) => {
+              const qq = sub.mcq.find(x => x.id === id);
+              const p = st.mcqAnswers[id];
+              let cls = "q-num-btn";
+              if (!quizSummaryOpen && i === quizIndex) cls += " current";
+              else if (typeof p === "number") cls += (p === qq.answer ? " right" : " wrong");
+              return `<button type="button" class="${cls}" data-qz-jump="${i}">${i + 1}</button>`;
+            }).join("")}
+          </div>
+          <div class="nav-legend">
+            <div class="legend-item"><span class="legend-dot dot-cur"></span> Đang xem</div>
+            <div class="legend-item"><span class="legend-dot dot-ok"></span> Đúng</div>
+            <div class="legend-item"><span class="legend-dot dot-err"></span> Sai</div>
+            <div class="legend-item"><span class="legend-dot dot-idle"></span> Chưa làm</div>
+          </div>
+          <button type="button" class="btn btn-dark" style="margin-top:1rem;" id="btn-qz-summary">Nộp bài &amp; Xem điểm</button>
+        </div>
+      </aside>
+    `;
+
+    if (quizSummaryOpen) {
+      const total = quizOrder.length;
+      const score = total > 0 ? ((correctInSet / total) * 10).toFixed(1) : "0.0";
+      const emoji = Number(score) >= 8.5 ? "🏆" : Number(score) >= 6.5 ? "🎉" : "💪";
+      return `
+        <div class="quiz-layout">
+          <section class="quiz-main">
+            <div class="stats-bar">
+              <div class="stats-inline">
+                <div><span class="lbl">Đã làm:</span><span class="val">${answeredInSet}/${total}</span></div>
+                <div><span class="lbl">Đúng:</span><span class="val val-ok">${correctInSet}</span></div>
+                <div><span class="lbl">Sai:</span><span class="val val-err">${wrongInSet}</span></div>
+              </div>
+              <div class="filter-strip">${chips}</div>
+            </div>
+            <div class="summary-card">
+              <div class="summary-emoji">${emoji}</div>
+              <h2>Hoàn thành bài ôn tập!</h2>
+              <p class="sum-sub">Dưới đây là kết quả lượt làm bài của bạn.</p>
+              <div class="sum-grid">
+                <div class="sum-box"><div class="sum-lbl">Điểm (thang 10)</div><div class="sum-val">${score}</div></div>
+                <div class="sum-box ok"><div class="sum-lbl">Số câu đúng</div><div class="sum-val">${correctInSet}</div></div>
+                <div class="sum-box err"><div class="sum-lbl">Số câu sai</div><div class="sum-val">${wrongInSet}</div></div>
+              </div>
+              <div class="sum-actions">
+                <button type="button" class="btn btn-primary" id="btn-qz-clear">Làm lại toàn bộ ${total} câu</button>
+                ${wrongCount > 0 ? `<button type="button" class="btn btn-amber" id="btn-qz-retry-wrong">Chỉ làm lại câu sai (${wrongCount})</button>` : ""}
+                <button type="button" class="btn" id="btn-qz-back">Xem lại bài làm</button>
+              </div>
+            </div>
+          </section>
+          ${sidebarHtml}
         </div>
       `;
     }
@@ -932,64 +1095,64 @@
     const q = sub.mcq.find(x => x.id === quizOrder[quizIndex]);
     const picked = st.mcqAnswers[q.id];
     const hasPicked = typeof picked === "number";
-    const letters = ["A", "B", "C", "D", "E"];
+    const isLast = quizIndex === quizOrder.length - 1;
+    const topicLabel = (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Trắc nghiệm";
 
     const optsHtml = q.options.map((opt, idx) => {
       let cls = "opt-btn";
       if (hasPicked) {
         if (idx === q.answer) cls += " correct";
         else if (idx === picked && picked !== q.answer) cls += " wrong";
+        else cls += " dimmed";
       }
       return `
-        <button class="${cls}" data-opt-idx="${idx}">
+        <button type="button" class="${cls}" data-opt-idx="${idx}">
           <span class="opt-letter">${letters[idx]}</span>
-          <span>${escapeHtml(opt)}</span>
+          <span class="opt-text">${escapeHtml(opt)}</span>
         </button>
       `;
     }).join("");
 
-    const answeredInSet = quizOrder.filter(id => typeof st.mcqAnswers[id] === "number").length;
-    const correctInSet = quizOrder.filter(id => st.mcqAnswers[id] === sub.mcq.find(x => x.id === id).answer).length;
-
     return `
-      <div class="controls-row">
-        ${chips}
-        <button class="chip-btn" id="btn-qz-shuffle">Trộn đề</button>
-        <button class="chip-btn" id="btn-qz-clear">Làm lại lượt</button>
-        ${(sub.mcq || []).length >= 4 ? `<button class="chip-btn" id="btn-start-exam">⏱ Thi thử</button>` : ""}
-      </div>
+      <div class="quiz-layout">
+        <section class="quiz-main">
+          <div class="stats-bar">
+            <div class="stats-inline">
+              <div><span class="lbl">Đã làm:</span><span class="val">${answeredInSet}/${quizOrder.length}</span></div>
+              <div><span class="lbl">Đúng:</span><span class="val val-ok">${correctInSet}</span></div>
+              <div><span class="lbl">Sai:</span><span class="val val-err">${wrongInSet}</span></div>
+            </div>
+            <div class="stats-bar-actions">
+              <button type="button" class="chip-btn ${quizShuffled ? "chip-toggle-on" : ""}" id="btn-qz-shuffle">Xáo trộn: ${quizShuffled ? "Bật" : "Tắt"}</button>
+              ${(sub.mcq || []).length >= 4 ? `<button type="button" class="chip-btn" id="btn-start-exam">⏱ Thi thử</button>` : ""}
+            </div>
+          </div>
 
-      <div class="card">
-        <div class="quiz-progress">
-          <span>Câu <strong>${quizIndex + 1}</strong>/${quizOrder.length} (Câu ${q.num})</span>
-          <div style="display:flex; align-items:center; gap:8px;">
-            ${quizOrder.length > 10 ? `
-              <select class="q-jump-select" id="q-jump-select" aria-label="Nhảy nhanh tới câu">
-                ${quizOrder.map((id, i) => {
-                  const qq = sub.mcq.find(x => x.id === id);
-                  const mark = st.mcqAnswers[id] === qq.answer ? "✓ " : (typeof st.mcqAnswers[id] === "number" ? "✗ " : "");
-                  return `<option value="${i}" ${i === quizIndex ? "selected" : ""}>${mark}Câu ${escapeHtml(qq.num)}</option>`;
-                }).join("")}
-              </select>
+          <div class="filter-strip">${chips}</div>
+
+          <div class="card">
+            <div class="q-card-head">
+              <span class="q-badge">Câu ${quizIndex + 1} / ${quizOrder.length} (Đề cương: Câu ${escapeHtml(q.num)})</span>
+              <span class="q-topic">${escapeHtml(topicLabel)}</span>
+            </div>
+            ${q.passage ? `<details class="passage-box" open><summary>📖 Đoạn văn / bài đọc (chạm để thu gọn)</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
+            <h2 class="q-stem">${escapeHtml(q.question)}</h2>
+            <div class="opt-list">${optsHtml}</div>
+            ${hasPicked ? `
+              <div class="explain-box ${picked === q.answer ? "ok" : "err"}">
+                <div class="explain-title">${picked === q.answer ? "✅ Chính xác!" : `❌ Chưa đúng. Đáp án đúng là ${letters[q.answer]}.`}</div>
+                <div>${escapeHtml(q.tip || "")}</div>
+              </div>
             ` : ""}
-            <span>Đúng: <strong>${correctInSet}</strong>/${answeredInSet}</span>
+            <div class="q-nav">
+              <button type="button" class="btn" id="btn-qz-prev" ${quizIndex <= 0 ? "disabled" : ""}>← Câu trước</button>
+              ${isLast
+                ? `<button type="button" class="btn btn-emerald" id="btn-qz-summary-last">Xem kết quả</button>`
+                : `<button type="button" class="btn btn-primary" id="btn-qz-next">Câu tiếp →</button>`}
+            </div>
           </div>
-        </div>
-        <div>${tagBadge(sub, q.subject)}</div>
-        ${q.passage ? `<details class="passage-box" open><summary>📖 Đoạn văn / bài đọc (chạm để thu gọn)</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
-        <div class="q-stem">${escapeHtml(q.question)}</div>
-        <div class="opt-list">${optsHtml}</div>
-        ${hasPicked ? `
-          <div class="explain-box">
-            <strong>${picked === q.answer ? "Chính xác!" : `Chưa đúng — đáp án là ${letters[q.answer]}.`}</strong>
-            ${escapeHtml(q.tip || "")}
-          </div>
-        ` : ""}
-      </div>
-
-      <div class="fc-nav">
-        <button class="btn" id="btn-qz-prev" ${quizIndex <= 0 ? "disabled" : ""}>← Trước</button>
-        <button class="btn btn-primary" id="btn-qz-next" ${quizIndex >= quizOrder.length - 1 ? "disabled" : ""}>Câu tiếp →</button>
+        </section>
+        ${sidebarHtml}
       </div>
     `;
   }
@@ -1337,16 +1500,73 @@
     };
   }
 
+  function openResetModal() {
+    const sub = getCurrentSubject();
+    const desc = sub
+      ? (activeTab === "mcq" && !examState
+          ? `Toàn bộ đáp án đã chọn trong lượt trắc nghiệm môn <strong>${escapeHtml(sub.title)}</strong> sẽ được xóa để bạn luyện lại từ đầu.`
+          : `Toàn bộ tiến độ đã lưu của môn <strong>${escapeHtml(sub.title)}</strong> sẽ được xóa để bạn luyện tập lại từ đầu.`)
+      : `Toàn bộ tiến độ của tất cả ${SUBJECTS.length} môn sẽ được xóa để bắt đầu lại từ đầu.`;
+    openModal("Bắt đầu lại từ đầu?", `
+      <p style="margin:0; font-size:0.875rem; color:var(--text-muted);">${desc}</p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="btn-modal-cancel-reset">Hủy</button>
+        <button type="button" class="btn btn-primary" id="btn-modal-confirm-reset">Làm lại ngay</button>
+      </div>
+    `);
+    document.getElementById("btn-modal-cancel-reset").onclick = closeModal;
+    document.getElementById("btn-modal-confirm-reset").onclick = () => {
+      if (sub && activeTab === "mcq" && !examState) {
+        const st = getSubState(sub.id);
+        for (const id of quizOrder) delete st.mcqAnswers[id];
+        quizSummaryOpen = false;
+        quizIndex = 0;
+        saveState(false);
+        showToast("Đã làm mới lượt trắc nghiệm!");
+      } else if (sub) {
+        stopExamTimer();
+        examState = null;
+        state.subjects[sub.id] = defaultSubjectState();
+        Object.keys(state.reminders || {}).forEach(k => {
+          if (k.startsWith(`${sub.id}:`)) delete state.reminders[k];
+        });
+        if (!hasSavedProgress(state)) state.exitCount = 0;
+        saveState(false);
+        resetPerSubjectFilters(sub);
+        showToast(`Đã làm lại môn ${sub.title}!`);
+      } else {
+        stopExamTimer();
+        examState = null;
+        clearStoredKeys();
+        state = freshState();
+        saveState(false);
+        showToast("Đã xóa toàn bộ tiến độ!");
+      }
+      closeModal();
+      render();
+    };
+  }
+
   // Event listeners
   document.getElementById("app-header").addEventListener("click", e => {
     if (e.target.closest("#btn-go-home")) {
       navigate(null);
       return;
     }
+    if (e.target.closest("#btn-hdr-share")) {
+      const shareUrl = location.href.startsWith("http") ? location.href : "https://nam38447.github.io/on-tap-8/";
+      copyText(shareUrl, "Đã sao chép link chia sẻ!");
+      return;
+    }
+    if (e.target.closest("#btn-hdr-reset")) {
+      openResetModal();
+      return;
+    }
     const tabBtn = e.target.closest(".tab-btn");
     if (tabBtn) {
       stopExamTimer();
       examState = null;
+      quizSummaryOpen = false;
       activeTab = tabBtn.dataset.tab;
       navigate(currentSubId, activeTab);
     }
@@ -1420,24 +1640,16 @@
     if (jumpBtn) { navigate(sub.id, jumpBtn.dataset.jump); return; }
     if (t.id === "btn-start-exam") { startExam(sub); return; }
     if (t.id === "btn-exit-exam") { stopExamTimer(); examState = null; render(); return; }
-    if (t.id === "btn-ask-reset") { confirmReset = true; render(); return; }
-    if (t.id === "confirm-reset-no") { confirmReset = false; render(); return; }
-    if (t.id === "confirm-reset-yes") {
-      state.subjects[sub.id] = defaultSubjectState();
-      Object.keys(state.reminders || {}).forEach(k => {
-        if (k.startsWith(`${sub.id}:`)) delete state.reminders[k];
-      });
-      if (!hasSavedProgress(state)) state.exitCount = 0;
-      confirmReset = false;
-      saveState(false);
-      resetPerSubjectFilters(sub);
-      render();
-      showToast("Đã đặt lại tiến độ môn này");
-      return;
-    }
+    if (t.id === "btn-ask-reset") { openResetModal(); return; }
 
     // Exam controls
     if (examState && examState.subId === sub.id) {
+      const exJump = t.closest("[data-ex-jump]");
+      if (exJump) {
+        examState.index = Number(exJump.dataset.exJump);
+        render();
+        return;
+      }
       const exOpt = t.closest("[data-exam-opt]");
       if (exOpt) {
         examState.answers[examState.ids[examState.index]] = Number(exOpt.dataset.examOpt);
@@ -1531,22 +1743,58 @@
     const qzFilterBtn = t.closest("[data-qz-filter]");
     if (qzFilterBtn) {
       quizFilter = qzFilterBtn.dataset.qzFilter;
-      quizOrder = getFilteredMcqIds(sub);
+      const baseIds = getFilteredMcqIds(sub);
+      quizOrder = quizShuffled ? shuffle(baseIds) : baseIds;
       quizIndex = 0;
+      quizSummaryOpen = false;
       render();
       return;
     }
-    if (t.id === "btn-qz-shuffle") {
-      quizOrder = shuffle(getFilteredMcqIds(sub));
-      quizIndex = 0;
+    const qzJumpBtn = t.closest("[data-qz-jump]");
+    if (qzJumpBtn) {
+      quizIndex = Number(qzJumpBtn.dataset.qzJump);
+      quizSummaryOpen = false;
       render();
-      showToast("Đã trộn thứ tự câu");
+      recordStudyAction(quizOrder[quizIndex]);
+      return;
+    }
+    if (t.id === "btn-qz-shuffle") {
+      quizShuffled = !quizShuffled;
+      const baseIds = getFilteredMcqIds(sub);
+      quizOrder = quizShuffled ? shuffle(baseIds) : baseIds;
+      quizIndex = 0;
+      quizSummaryOpen = false;
+      render();
+      showToast(quizShuffled ? "Đã bật xáo trộn câu hỏi!" : "Đã chuyển về thứ tự gốc");
+      return;
+    }
+    if (t.id === "btn-qz-summary" || t.id === "btn-qz-summary-last") {
+      quizSummaryOpen = true;
+      render();
+      return;
+    }
+    if (t.id === "btn-qz-back") {
+      quizSummaryOpen = false;
+      render();
+      return;
+    }
+    if (t.id === "btn-qz-retry-wrong") {
+      quizFilter = "wrong";
+      const baseIds = getFilteredMcqIds(sub);
+      for (const id of baseIds) delete st.mcqAnswers[id];
+      quizOrder = quizShuffled ? shuffle(baseIds) : baseIds;
+      quizIndex = 0;
+      quizSummaryOpen = false;
+      saveState(false);
+      render();
+      showToast("Đã lọc riêng các câu sai để làm lại!");
       return;
     }
     if (t.id === "btn-qz-clear") {
       for (const id of quizOrder) delete st.mcqAnswers[id];
       saveState(false);
       quizIndex = 0;
+      quizSummaryOpen = false;
       render();
       showToast("Đã xóa đáp án lượt này");
       return;
@@ -1636,18 +1884,6 @@
       else { st.mastered[id] = true; clearReminder(sub.id, id); showToast("Đã đánh dấu thuộc ✓"); }
       saveState(true);
       render();
-    }
-  });
-
-  // Jump dropdown inside MCQ with many questions
-  document.getElementById("app-content").addEventListener("change", e => {
-    if (e.target.id === "q-jump-select") {
-      const idx = Number(e.target.value);
-      if (!Number.isNaN(idx) && idx >= 0 && idx < quizOrder.length) {
-        quizIndex = idx;
-        render();
-        recordStudyAction(quizOrder[quizIndex]);
-      }
     }
   });
 
