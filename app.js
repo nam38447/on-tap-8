@@ -77,7 +77,7 @@
   }
 
   function defaultSubjectState() {
-    return { mastered: {}, wrongMcq: {}, mcqAnswers: {}, tfAnswers: {} };
+    return { mastered: {}, wrongMcq: {}, mcqAnswers: {}, tfAnswers: {}, bookmarks: {}, examHistory: [] };
   }
 
   function freshState() {
@@ -188,6 +188,8 @@
       if (Object.keys(sub.mcqAnswers || {}).length > 0) return true;
       if (Object.keys(sub.wrongMcq || {}).length > 0) return true;
       if (Object.keys(sub.tfAnswers || {}).length > 0) return true;
+      if (Object.keys(sub.bookmarks || {}).length > 0) return true;
+      if (Array.isArray(sub.examHistory) && sub.examHistory.length > 0) return true;
     }
     return false;
   }
@@ -435,7 +437,16 @@
       back: String(a.script || "").replace(/\{\{|\}\}/g, ""),
       tip: "Vào tab Nghe & Nói để nghe audio gốc (0.75× / 1× / 1.25×)."
     }));
-    return [...mcq, ...sa, ...es, ...aud];
+    const wt = (sub.writingTopics || []).map(w => ({
+      id: w.id,
+      kind: "essay",
+      label: `Writing · ${w.title}`,
+      subjectTag: w.subject,
+      front: w.prompt || w.title,
+      back: w.sampleText || "",
+      tip: w.mnemonic ? `Khung nhớ nhanh: ${w.mnemonic}` : ""
+    }));
+    return [...mcq, ...sa, ...es, ...wt, ...aud];
   }
 
   function getSubjectStats(sub) {
@@ -487,6 +498,56 @@
   let clozeHidden = true;
   let confirmReset = false;
   let pendingQuizPreset = null; // { subId, filter?, qid? }
+
+  // Cross-subject wrong review state
+  let allWrongMode = false;
+  let allWrongQueue = []; // [{ subId, qid, optOrder }]
+  let allWrongIndex = 0;
+  let allWrongAnswers = {}; // key `${subId}:${qid}` -> origIdx
+
+  // Writing studio per-topic UI state
+  const wtStateById = {};
+  function getWtState(id) {
+    if (!wtStateById[id]) {
+      wtStateById[id] = { mode: "memo", memLevel: "cloze", draft: "", checked: false, hintSent: 0, showSample: false };
+    }
+    return wtStateById[id];
+  }
+
+  function buildAllWrongQueue() {
+    const items = [];
+    for (const s of SUBJECTS) {
+      const st = getSubState(s.id);
+      for (const q of (s.mcq || [])) {
+        if (st.wrongMcq && st.wrongMcq[q.id]) {
+          items.push({ subId: s.id, qid: q.id, optOrder: buildOptOrder(q, true) });
+        }
+      }
+    }
+    allWrongQueue = shuffle(items);
+    allWrongIndex = 0;
+    allWrongAnswers = {};
+  }
+
+  function pickBalancedExamQuestions(sub, pool, count) {
+    const tags = Object.keys(sub.tags || {});
+    if (tags.length <= 1 || count >= pool.length) return shuffle(pool).slice(0, count);
+    const groups = tags.map(t => shuffle(pool.filter(q => q.subject === t))).filter(g => g.length > 0);
+    if (groups.length <= 1) return shuffle(pool).slice(0, count);
+    const picked = [];
+    const totalPool = pool.length;
+    const quotas = groups.map(g => Math.min(g.length, Math.max(1, Math.floor((g.length / totalPool) * count))));
+    groups.forEach((g, i) => {
+      for (let k = 0; k < quotas[i] && k < g.length && picked.length < count; k++) picked.push(g[k]);
+    });
+    const usedIds = new Set(picked.map(q => q.id));
+    const rest = shuffle(pool.filter(q => !usedIds.has(q.id)));
+    for (const q of rest) {
+      if (picked.length >= count) break;
+      picked.push(q);
+    }
+    return shuffle(picked);
+  }
 
   function getExamDefault(sub) {
     const total = (sub && sub.mcq ? sub.mcq.length : 0);
@@ -558,7 +619,7 @@
     if ((sub.mcq || []).length > 0) tabs.push({ id: "mcq", label: "Ôn trắc nghiệm" });
     if ((sub.mcq || []).length >= 4) tabs.push({ id: "exam", label: "⏱ Thi thử" });
     if ((sub.trueFalse || []).length > 0) tabs.push({ id: "tf", label: "Đúng / Sai" });
-    if ((sub.shortAnswers || []).length > 0 || (sub.essays || []).length > 0) {
+    if ((sub.shortAnswers || []).length > 0 || (sub.essays || []).length > 0 || (sub.writingTopics || []).length > 0) {
       tabs.push({ id: "essay", label: "Ngắn & Tự luận" });
     }
     return tabs;
@@ -570,8 +631,15 @@
 
   function parseHash() {
     const raw = (location.hash || "").replace(/^#\/?/, "");
+    allWrongMode = false;
     if (!raw) {
       currentSubId = null;
+      return;
+    }
+    if (raw === "all/wrong") {
+      currentSubId = null;
+      allWrongMode = true;
+      buildAllWrongQueue();
       return;
     }
     const [sid, tab] = raw.split("/");
@@ -898,17 +966,17 @@
           <span class="continue-go">Học tiếp →</span>
         </button>`;
     })() : "";
-    const wrongQuickHtml = totalWrong > 0 && worstWrongSub ? `
-      <button type="button" class="continue-card wrong-quick-card" data-review-wrong="${escapeHtml(worstWrongSub.id)}">
+    const wrongQuickHtml = totalWrong > 0 ? `
+      <button type="button" class="continue-card wrong-quick-card" data-open-all-wrong="1">
         <div class="continue-left">
           <div class="subject-icon" style="--sub-rgb:244, 63, 94;">⚡</div>
           <div style="min-width:0;">
-            <div class="continue-kicker">Cần ôn lại</div>
+            <div class="continue-kicker">Ôn sai toàn bộ</div>
             <div class="continue-title">${totalWrong} câu từng làm sai</div>
-            <div class="continue-sub">Nhiều nhất: ${escapeHtml(worstWrongSub.title)} (${worstWrongCount} câu)</div>
+            <div class="continue-sub">${worstWrongSub ? `Nhiều nhất: ${escapeHtml(worstWrongSub.title)} (${worstWrongCount} câu)` : "Gom từ mọi môn để quét lại"}</div>
           </div>
         </div>
-        <span class="continue-go">Ôn ngay →</span>
+        <span class="continue-go">Quét ngay →</span>
       </button>` : "";
     const stripHtml = (continueHtml || wrongQuickHtml)
       ? `<div class="continue-strip ${continueHtml && wrongQuickHtml ? "has-both" : ""}">${continueHtml}${wrongQuickHtml}</div>`
@@ -1091,9 +1159,11 @@
 
   function getFilteredDeck(sub) {
     const st = getSubState(sub.id);
+    const bm = st.bookmarks || {};
     const deck = buildDeck(sub);
     return deck.filter(c => {
       if (fcFilter === "unmastered") return !st.mastered[c.id];
+      if (fcFilter === "bookmarked") return !!bm[c.id];
       if (fcFilter === "essay") return c.kind === "essay" || c.kind === "sa";
       if (fcFilter.startsWith("tag:")) return c.subjectTag === fcFilter.slice(4);
       return true;
@@ -1102,6 +1172,7 @@
 
   function renderFlashcards(sub) {
     const st = getSubState(sub.id);
+    const bm = st.bookmarks || {};
     const deck = buildDeck(sub);
     const filtered = getFilteredDeck(sub);
     const validSet = new Set(filtered.map(c => c.id));
@@ -1110,10 +1181,12 @@
     if (fcIndex >= fcOrder.length) fcIndex = 0;
 
     const masteredCount = deck.filter(c => st.mastered[c.id]).length;
+    const bmCount = deck.filter(c => bm[c.id]).length;
     const tagEntries = Object.entries(sub.tags || {});
     const filterList = [
       ["all", `Tất cả (${deck.length})`],
       ["unmastered", `Chưa thuộc (${deck.length - masteredCount})`],
+      ["bookmarked", `⭐ Đã lưu (${bmCount})`],
       ...tagEntries.map(([k, v]) => [`tag:${k}`, v.label]),
       ...(deck.some(c => c.kind === "essay" || c.kind === "sa") ? [["essay", "Ngắn & Tự luận"]] : [])
     ];
@@ -1125,7 +1198,7 @@
       return `
         <div class="filter-strip" style="margin-bottom:0.85rem;">${chips}</div>
         <div class="card empty-state">
-          <p style="font-size:16px; font-weight:700; color:var(--ok-fg);">Bạn đã thuộc hết nhóm thẻ này!</p>
+          <p style="font-size:16px; font-weight:700; color:var(--ok-fg);">${fcFilter === "bookmarked" ? "Chưa có thẻ nào được đánh dấu ⭐!" : "Bạn đã thuộc hết nhóm thẻ này!"}</p>
           <button class="btn btn-primary" data-fc-filter="all">Xem lại toàn bộ</button>
         </div>
       `;
@@ -1133,6 +1206,7 @@
 
     const card = deck.find(c => c.id === fcOrder[fcIndex]);
     const isMastered = !!st.mastered[card.id];
+    const isStar = !!bm[card.id];
 
     return `
       <div class="filter-strip" style="margin-bottom:0.85rem;">
@@ -1142,7 +1216,10 @@
 
       <div class="fc-meta">
         <span>Thẻ <strong>${fcIndex + 1}</strong> / ${fcOrder.length}</span>
-        <span>${isMastered ? `<span class="badge badge-ok">Đã thuộc</span>` : `<span class="badge badge-warn">Đang học</span>`}</span>
+        <span style="display:flex;align-items:center;gap:6px;">
+          <button type="button" class="star-btn ${isStar ? "on" : ""}" data-toggle-star="${escapeHtml(card.id)}">${isStar ? "⭐ Đã lưu" : "☆ Lưu"}</button>
+          ${isMastered ? `<span class="badge badge-ok">Đã thuộc</span>` : `<span class="badge badge-warn">Đang học</span>`}
+        </span>
       </div>
       <div class="fc-progress"><div class="fc-progress-fill" style="width:${Math.round(((fcIndex + 1) / fcOrder.length) * 100)}%"></div></div>
 
@@ -1189,8 +1266,10 @@
 
   function getFilteredMcqIds(sub) {
     const st = getSubState(sub.id);
+    const bm = st.bookmarks || {};
     const list = sub.mcq || [];
     if (quizFilter === "wrong") return list.filter(q => st.wrongMcq[q.id]).map(q => q.id);
+    if (quizFilter === "bookmarked") return list.filter(q => bm[q.id]).map(q => q.id);
     if (quizFilter.startsWith("tag:")) return list.filter(q => q.subject === quizFilter.slice(4)).map(q => q.id);
     return list.map(q => q.id);
   }
@@ -1286,6 +1365,22 @@
           <button type="button" class="btn btn-primary exam-start-btn" id="btn-exam-begin">🚀 Bắt đầu thi thử (${cfg.count} câu · ${timeLabel})</button>
           <button type="button" class="btn" data-jump="mcq">Sang Ôn trắc nghiệm</button>
         </div>
+
+        ${Array.isArray(st.examHistory) && st.examHistory.length > 0 ? `
+          <div class="exam-history-box">
+            <div class="exam-group-label" style="margin-bottom:0.25rem;">
+              <span>📊 Lịch sử ${st.examHistory.length} lần thi gần nhất</span>
+              <span class="sub">Tốt nhất: ${Math.max(...st.examHistory.map(h => Number(h.score) || 0)).toFixed(1)}/10</span>
+            </div>
+            <div class="exam-history-list">
+              ${st.examHistory.map(h => {
+                const sc = Number(h.score) || 0;
+                const cls = sc >= 8 ? "good" : sc >= 6.5 ? "mid" : "low";
+                return `<span class="exam-hist-chip ${cls}">${sc.toFixed(1)}/10 · ${h.right}/${h.total} (${formatTime(h.spentSec || 0)})</span>`;
+              }).join("")}
+            </div>
+          </div>
+        ` : ""}
       </div>
     `;
   }
@@ -1453,11 +1548,14 @@
     if (quizOrder.length === 0 && valid.size > 0) quizOrder = getFilteredMcqIds(sub);
     if (quizIndex >= quizOrder.length) quizIndex = 0;
 
+    const bm = st.bookmarks || {};
     const wrongCount = (sub.mcq || []).filter(q => st.wrongMcq[q.id]).length;
+    const bmCount = (sub.mcq || []).filter(q => bm[q.id]).length;
     const tagEntries = Object.entries(sub.tags || {});
     const filterList = [
       ["all", `Tất cả (${(sub.mcq || []).length})`],
       ["wrong", `Câu sai (${wrongCount})`],
+      ["bookmarked", `⭐ Đã lưu (${bmCount})`],
       ...tagEntries.map(([k, v]) => [`tag:${k}`, v.label])
     ];
     const chips = filterList.map(([k, lbl]) =>
@@ -1470,9 +1568,9 @@
           <div class="filter-strip">${chips}</div>
         </div>
         <div class="summary-card">
-          <div class="summary-emoji">🎉</div>
-          <h2>Không còn câu nào làm sai!</h2>
-          <p class="sum-sub">Bạn đã xử lý xong toàn bộ câu sai của môn này.</p>
+          <div class="summary-emoji">${quizFilter === "bookmarked" ? "⭐" : "🎉"}</div>
+          <h2>${quizFilter === "bookmarked" ? "Chưa có câu hỏi nào được lưu!" : "Không còn câu nào làm sai!"}</h2>
+          <p class="sum-sub">${quizFilter === "bookmarked" ? "Bấm nút ☆ Lưu ở góc câu hỏi khó để gom riêng ra ôn nhanh trước giờ thi." : "Bạn đã xử lý xong toàn bộ câu sai của môn này."}</p>
           <div class="sum-actions" style="margin-top:1.25rem;">
             <button type="button" class="btn btn-primary" data-qz-filter="all">Làm lại tất cả</button>
           </div>
@@ -1598,7 +1696,10 @@
           <div class="card">
             <div class="q-card-head">
               <span class="q-badge">Câu ${quizIndex + 1} / ${quizOrder.length} (Đề cương: Câu ${escapeHtml(q.num)})</span>
-              <span class="q-topic">${escapeHtml(topicLabel)}</span>
+              <span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="q-topic">${escapeHtml(topicLabel)}</span>
+                <button type="button" class="star-btn ${bm[q.id] ? "on" : ""}" data-toggle-star="${escapeHtml(q.id)}">${bm[q.id] ? "⭐ Đã lưu" : "☆ Lưu"}</button>
+              </span>
             </div>
             ${q.passage ? `<details class="passage-box" open><summary>📖 Đoạn văn / bài đọc (chạm để thu gọn)</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
             <h2 class="q-stem">${escapeHtml(q.question)}</h2>
@@ -1665,10 +1766,251 @@
     }).join("");
   }
 
+  // ==================== WRITING STUDIO (ENGLISH PARAGRAPHS) ====================
+  function wtCountWords(text) {
+    const clean = String(text || "").trim();
+    return clean ? clean.split(/\s+/).length : 0;
+  }
+
+  function wtNormWord(w) {
+    return String(w || "").toLowerCase().replace(/[’‘]/g, "'").replace(/^[^a-z0-9']+|[^a-z0-9']+$/gi, "");
+  }
+
+  function wtSplitSentences(text) {
+    return String(text || "").split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
+  }
+
+  function wtHighlightConnectors(text) {
+    const esc = escapeHtml(text);
+    return esc.replace(/\b(Firstly|Secondly|Thirdly|Finally|For example|Moreover|However|Therefore|To sum up|In conclusion|Nowadays)\b/g, m => `<span class="wt-conn">${m}</span>`);
+  }
+
+  function wtFirstLetterCue(text) {
+    return String(text || "").split(/\s+/).map(tok => {
+      const m = tok.match(/^([A-Za-z0-9’']+)(.*)$/);
+      if (!m) return escapeHtml(tok);
+      const word = m[1], punct = m[2];
+      if (word.length <= 2) return escapeHtml(tok);
+      return `${escapeHtml(word[0])}${"_".repeat(Math.min(7, word.length - 1))}${escapeHtml(punct)}`;
+    }).join(" ");
+  }
+
+  function wtDiffTokens(sampleText, userText) {
+    const refRaw = String(sampleText || "").trim().split(/\s+/).filter(Boolean);
+    const usrRaw = String(userText || "").trim().split(/\s+/).filter(Boolean);
+    const refNorm = refRaw.map(wtNormWord);
+    const usrNorm = usrRaw.map(wtNormWord);
+    const m = refNorm.length, n = usrNorm.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        if (refNorm[i] && refNorm[i] === usrNorm[j]) dp[i][j] = 1 + dp[i + 1][j + 1];
+        else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const out = [];
+    let i = 0, j = 0, matched = 0;
+    while (i < m && j < n) {
+      if (refNorm[i] && refNorm[i] === usrNorm[j]) {
+        out.push(`<span class="wt-w-ok">${escapeHtml(refRaw[i])}</span>`);
+        matched++; i++; j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        out.push(`<span class="wt-w-miss">${escapeHtml(refRaw[i])}</span>`);
+        i++;
+      } else {
+        out.push(`<span class="wt-w-extra">${escapeHtml(usrRaw[j])}</span>`);
+        j++;
+      }
+    }
+    while (i < m) { out.push(`<span class="wt-w-miss">${escapeHtml(refRaw[i])}</span>`); i++; }
+    while (j < n) { out.push(`<span class="wt-w-extra">${escapeHtml(usrRaw[j])}</span>`); j++; }
+    const pct = m > 0 ? Math.round((matched / m) * 100) : 0;
+    return { html: out.join(" "), matched, total: m, pct };
+  }
+
+  function renderWritingStudio(sub) {
+    const list = sub.writingTopics || [];
+    if (!list.length) return "";
+    const st = getSubState(sub.id);
+    const cards = list.map(w => {
+      const ws = getWtState(w.id);
+      const done = !!st.mastered[w.id];
+      const sents = wtSplitSentences(w.sampleText);
+      const [minW, maxW] = w.targetWords || [80, 100];
+      const wc = wtCountWords(ws.draft);
+      const wcCls = wc >= minW && wc <= maxW ? "ok" : (wc > maxW ? "warn" : "");
+
+      let bodyHtml = "";
+      if (ws.mode === "memo") {
+        let contentHtml = "";
+        if (ws.memLevel === "cloze") {
+          contentHtml = `<div class="wt-para-box">${renderClozeHtml(w.clozeText || w.sampleText)}</div>`;
+        } else if (ws.memLevel === "sentences") {
+          contentHtml = `<div class="wt-sent-list">${sents.map((s, idx) => `<div class="wt-sent-row"><span class="wt-sent-num">${idx + 1}</span><span>${wtHighlightConnectors(s)}</span></div>`).join("")}</div>`;
+        } else if (ws.memLevel === "first") {
+          contentHtml = `<div class="wt-para-box wt-first-cue">${wtFirstLetterCue(w.sampleText)}</div>`;
+        } else {
+          contentHtml = `<div class="wt-para-box">${wtHighlightConnectors(w.sampleText)}</div>`;
+        }
+        bodyHtml = `
+          <div class="wt-mem-levels">
+            <button type="button" class="chip-btn ${ws.memLevel === "cloze" ? "active" : ""}" data-wt-level="cloze" data-wt-id="${escapeHtml(w.id)}">Che từ khóa</button>
+            <button type="button" class="chip-btn ${ws.memLevel === "sentences" ? "active" : ""}" data-wt-level="sentences" data-wt-id="${escapeHtml(w.id)}">Chia câu (${sents.length})</button>
+            <button type="button" class="chip-btn ${ws.memLevel === "first" ? "active" : ""}" data-wt-level="first" data-wt-id="${escapeHtml(w.id)}">Chữ cái đầu</button>
+            <button type="button" class="chip-btn ${ws.memLevel === "full" ? "active" : ""}" data-wt-level="full" data-wt-id="${escapeHtml(w.id)}">Bài đầy đủ</button>
+          </div>
+          ${contentHtml}
+          ${w.translation ? `<details class="wt-trans"><summary>🇻🇳 Xem bản dịch tiếng Việt</summary><p>${escapeHtml(w.translation)}</p></details>` : ""}
+        `;
+      } else if (ws.mode === "write") {
+        const diff = ws.checked ? wtDiffTokens(w.sampleText, ws.draft) : null;
+        const hintHtml = ws.hintSent > 0
+          ? `<div class="wt-hint-box"><strong>Gợi ý ${ws.hintSent}/${sents.length} câu đầu:</strong> ${escapeHtml(sents.slice(0, ws.hintSent).join(" "))}</div>`
+          : "";
+        bodyHtml = `
+          <textarea class="wt-textarea" data-wt-draft="${escapeHtml(w.id)}" placeholder="Tự gõ lại đoạn văn bằng tiếng Anh ở đây (vd: There are many disadvantages of online learning...)"></textarea>
+          <div class="wt-write-meta">
+            <span class="wt-wc-pill ${wcCls}" id="wt-wc-${escapeHtml(w.id)}">${wc} từ (mục tiêu ${minW}–${maxW})</span>
+            <span class="small-muted">Không phân biệt chữ hoa/thường &amp; dấu câu khi chấm</span>
+          </div>
+          <div class="essay-actions">
+            <button type="button" class="btn btn-sm btn-primary" data-wt-check="${escapeHtml(w.id)}">✅ Kiểm tra bài viết</button>
+            <button type="button" class="btn btn-sm" data-wt-hint="${escapeHtml(w.id)}">💡 Gợi ý câu tiếp (${ws.hintSent}/${sents.length})</button>
+            <button type="button" class="btn btn-sm" data-wt-sample-toggle="${escapeHtml(w.id)}">${ws.showSample ? "Ẩn bài mẫu" : "Xem bài mẫu"}</button>
+            <button type="button" class="btn btn-sm" data-wt-clear="${escapeHtml(w.id)}">Xóa gõ lại</button>
+          </div>
+          ${hintHtml}
+          ${ws.showSample ? `<div class="wt-para-box" style="margin-top:0.65rem;">${wtHighlightConnectors(w.sampleText)}</div>` : ""}
+          ${diff ? `
+            <div class="wt-diff-box">
+              <div class="wt-diff-head">
+                <strong>Kết quả đối chiếu: ${diff.pct}% khớp (${diff.matched}/${diff.total} từ)</strong>
+                <span class="small-muted">Xanh: đúng · Cam gạch: thiếu · Đỏ gạch: dư/sai</span>
+              </div>
+              <div class="wt-diff-text">${diff.html}</div>
+            </div>
+          ` : ""}
+        `;
+      } else {
+        bodyHtml = `
+          <div class="wt-para-box">${wtHighlightConnectors(w.sampleText)}</div>
+          ${w.translation ? `<details class="wt-trans" open><summary>🇻🇳 Bản dịch tiếng Việt</summary><p>${escapeHtml(w.translation)}</p></details>` : ""}
+        `;
+      }
+
+      return `
+        <div class="card wt-card ${done ? "mastered" : ""}" data-wt-card="${escapeHtml(w.id)}">
+          <div class="sa-head">
+            <div>
+              ${tagBadge(sub, w.subject)}
+              <span class="small-muted" style="margin-left:6px;">${escapeHtml(w.title)}${w.points ? ` · ${escapeHtml(w.points)}` : ""}</span>
+            </div>
+            ${done ? `<span class="badge badge-ok">Đã thuộc</span>` : ""}
+          </div>
+          <p class="wt-prompt">${escapeHtml(w.prompt)}</p>
+          ${(w.ideas || []).length ? `
+            <div class="wt-ideas">
+              <strong>💡 Gợi ý ý tưởng:</strong>
+              <ul>${w.ideas.map(it => `<li>${escapeHtml(it)}</li>`).join("")}</ul>
+            </div>
+          ` : ""}
+          ${w.mnemonic ? `<div class="mnemonic-box" style="margin-bottom:0.6rem;"><strong>Khung nhớ nhanh:</strong> ${escapeHtml(w.mnemonic)}</div>` : ""}
+          <div class="wt-modes" role="tablist">
+            <button type="button" class="wt-mode-btn ${ws.mode === "memo" ? "active" : ""}" data-wt-mode="memo" data-wt-id="${escapeHtml(w.id)}">🧠 Học thuộc</button>
+            <button type="button" class="wt-mode-btn ${ws.mode === "write" ? "active" : ""}" data-wt-mode="write" data-wt-id="${escapeHtml(w.id)}">✍️ Tự viết</button>
+            <button type="button" class="wt-mode-btn ${ws.mode === "sample" ? "active" : ""}" data-wt-mode="sample" data-wt-id="${escapeHtml(w.id)}">📖 Bài mẫu</button>
+          </div>
+          ${bodyHtml}
+          ${w.note ? `<p class="small-muted" style="margin:0.55rem 0 0;">ℹ ${escapeHtml(w.note)}</p>` : ""}
+          <div class="essay-actions">
+            <button type="button" class="btn btn-sm ${done ? "btn-ok" : "btn-primary"}" data-toggle-master="${escapeHtml(w.id)}">${done ? "✓ Đã thuộc đoạn văn" : "Đánh dấu đã thuộc"}</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+    return `<h3 class="section-title" style="padding:0 2px 8px;">✍️ Luyện viết &amp; Học thuộc đoạn văn (${list.length} bài)</h3>${cards}`;
+  }
+
+  function renderAllWrong() {
+    const letters = ["A", "B", "C", "D", "E"];
+    if (!allWrongQueue.length) {
+      return `
+        <div class="summary-card">
+          <div class="summary-emoji">🏆</div>
+          <h2>Sạch bóng câu sai trên cả ${SUBJECTS.length} môn!</h2>
+          <p class="sum-sub">Tuyệt vời — bạn không còn câu trắc nghiệm nào bị đánh dấu sai nữa.</p>
+          <div class="sum-actions" style="margin-top:1.25rem;">
+            <button type="button" class="btn btn-primary" data-go-home-btn="1">← Về trang chủ</button>
+          </div>
+        </div>
+      `;
+    }
+    if (allWrongIndex >= allWrongQueue.length) allWrongIndex = 0;
+    const item = allWrongQueue[allWrongIndex];
+    const sub = SUBJECTS.find(s => s.id === item.subId);
+    const q = sub && (sub.mcq || []).find(x => x.id === item.qid);
+    if (!sub || !q) return "";
+    const key = `${item.subId}:${item.qid}`;
+    const picked = allWrongAnswers[key];
+    const hasPicked = typeof picked === "number";
+    const ord = item.optOrder || q.options.map((_, i) => i);
+    const rightDisp = ord.indexOf(q.answer);
+    const resolved = allWrongQueue.filter(it => {
+      const s = SUBJECTS.find(x => x.id === it.subId);
+      const qq = s && s.mcq.find(x => x.id === it.qid);
+      return qq && allWrongAnswers[`${it.subId}:${it.qid}`] === qq.answer;
+    }).length;
+
+    return `
+      <div class="all-wrong-head">
+        <div>
+          <h2>⚡ Quét câu sai toàn bộ (${allWrongQueue.length} câu)</h2>
+          <span class="small-muted">Đã gỡ đúng trong lượt này: <strong>${resolved}</strong> / ${allWrongQueue.length} câu</span>
+        </div>
+        <button type="button" class="btn btn-sm" data-go-home-btn="1">← Về trang chủ</button>
+      </div>
+      <div class="card">
+        <div class="q-card-head">
+          <span class="q-badge">${escapeHtml(sub.icon || "")} ${escapeHtml(sub.title)} · Câu ${allWrongIndex + 1}/${allWrongQueue.length}</span>
+          <span class="q-topic">Đề cương: Câu ${escapeHtml(q.num)}</span>
+        </div>
+        ${q.passage ? `<details class="passage-box" open><summary>📖 Đoạn văn / bài đọc</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
+        <h2 class="q-stem">${escapeHtml(q.question)}</h2>
+        <div class="opt-list">
+          ${ord.map((origIdx, dispIdx) => {
+            let cls = "opt-btn";
+            if (hasPicked) {
+              if (origIdx === q.answer) cls += " correct";
+              else if (origIdx === picked && picked !== q.answer) cls += " wrong";
+              else cls += " dimmed";
+            }
+            return `
+              <button type="button" class="${cls}" data-aw-opt="${dispIdx}">
+                <span class="opt-letter">${letters[dispIdx]}</span>
+                <span class="opt-text">${escapeHtml(q.options[origIdx])}</span>
+              </button>
+            `;
+          }).join("")}
+        </div>
+        ${hasPicked ? `
+          <div class="explain-box ${picked === q.answer ? "ok" : "err"}">
+            <div class="explain-title">${picked === q.answer ? "✅ Chính xác — đã gỡ khỏi danh sách câu sai!" : `❌ Vẫn chưa đúng. Đáp án đúng là ${letters[rightDisp]}.`}</div>
+            <div>${escapeHtml(q.tip || "")}</div>
+          </div>
+        ` : ""}
+        <div class="q-nav">
+          <button type="button" class="btn" id="btn-aw-prev" ${allWrongIndex <= 0 ? "disabled" : ""}>← Câu trước</button>
+          <button type="button" class="btn btn-primary" id="btn-aw-next" ${allWrongIndex >= allWrongQueue.length - 1 ? "disabled" : ""}>Câu tiếp →</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderShortAndEssay(sub) {
     const st = getSubState(sub.id);
     const shortList = sub.shortAnswers || [];
     const essayList = sub.essays || [];
+    const writingHtml = renderWritingStudio(sub);
 
     const saHtml = shortList.map(sa => {
       const done = !!st.mastered[sa.id];
@@ -1719,6 +2061,7 @@
           <button class="btn btn-sm btn-primary" id="btn-toggle-cloze">${clozeHidden ? "Hiện hết từ khóa" : "Che hết để tự nhẩm"}</button>
         </div>
       </div>
+      ${writingHtml}
       ${shortList.length ? `<div class="card"><h3 class="section-title" style="margin-bottom:10px;">Trả lời ngắn</h3>${saHtml}</div>` : ""}
       ${essayList.length ? `<h3 class="section-title" style="padding:0 2px 8px;">Tự luận</h3>${esHtml}` : ""}
     `;
@@ -1798,6 +2141,14 @@
     renderHeader();
     renderBottomNav();
     const content = document.getElementById("app-content");
+    if (allWrongMode) {
+      content.innerHTML = renderAllWrong();
+      animateViewChange(content, "all:wrong");
+      const cur = allWrongQueue[allWrongIndex];
+      const curSub = cur && SUBJECTS.find(s => s.id === cur.subId);
+      if (curSub && curSub.hasMath) typesetMath(content);
+      return;
+    }
     const sub = getCurrentSubject();
     if (!sub) {
       content.innerHTML = renderHome();
@@ -1816,7 +2167,13 @@
     else if (activeTab === "mcq") content.innerHTML = renderMcq(sub);
     else if (activeTab === "exam") content.innerHTML = renderExam(sub);
     else if (activeTab === "tf") content.innerHTML = renderTrueFalse(sub);
-    else if (activeTab === "essay") content.innerHTML = renderShortAndEssay(sub);
+    else if (activeTab === "essay") {
+      content.innerHTML = renderShortAndEssay(sub);
+      (sub.writingTopics || []).forEach(w => {
+        const ta = content.querySelector(`[data-wt-draft="${w.id}"]`);
+        if (ta) ta.value = getWtState(w.id).draft || "";
+      });
+    }
     animateViewChange(content, `${sub.id}:${activeTab}`);
     if (sub.hasMath) typesetMath(content);
   }
@@ -1826,7 +2183,9 @@
     const cfg = getExamConfig(sub);
     const pool = getExamPool(sub, cfg.tag);
     const count = Math.min(cfg.count, pool.length);
-    const pickedQs = (cfg.shuffle ? shuffle(pool) : pool.slice()).slice(0, count);
+    const pickedQs = cfg.shuffle
+      ? (cfg.tag === "all" ? pickBalancedExamQuestions(sub, pool, count) : shuffle(pool).slice(0, count))
+      : pool.slice(0, count);
     const ids = pickedQs.map(q => q.id);
     const optOrders = {};
     pickedQs.forEach(q => { optOrders[q.id] = buildOptOrder(q, cfg.shuffle); });
@@ -1904,7 +2263,11 @@
       }
     }
     const examScore = examState.ids.length ? (examRight / examState.ids.length) * 10 : 0;
-    st.lastExam = { score: examScore, right: examRight, total: examState.ids.length, ts: Date.now() };
+    const spentSec = examState.untimed ? (examState.elapsedSec || 0) : Math.max(0, examState.totalSec - examState.secLeft);
+    st.lastExam = { score: examScore, right: examRight, total: examState.ids.length, spentSec, ts: Date.now() };
+    if (!Array.isArray(st.examHistory)) st.examHistory = [];
+    st.examHistory.unshift(st.lastExam);
+    st.examHistory = st.examHistory.slice(0, 5);
     saveState(true);
     render();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2008,6 +2371,22 @@
   });
 
   document.getElementById("app-content").addEventListener("input", e => {
+    if (e.target.dataset && e.target.dataset.wtDraft) {
+      const wid = e.target.dataset.wtDraft;
+      const ws = getWtState(wid);
+      ws.draft = e.target.value;
+      ws.checked = false;
+      const wc = wtCountWords(ws.draft);
+      const pill = document.getElementById(`wt-wc-${wid}`);
+      const sub = getCurrentSubject();
+      const topic = sub && (sub.writingTopics || []).find(x => x.id === wid);
+      if (pill && topic) {
+        const [minW, maxW] = topic.targetWords || [80, 100];
+        pill.textContent = `${wc} từ (mục tiêu ${minW}–${maxW})`;
+        pill.className = "wt-wc-pill" + (wc >= minW && wc <= maxW ? " ok" : (wc > maxW ? " warn" : ""));
+      }
+      return;
+    }
     if (e.target.id === "exam-custom-count") {
       const sub = getCurrentSubject();
       if (!sub) return;
@@ -2049,8 +2428,43 @@
     const t = e.target;
     const sub = getCurrentSubject();
 
-    // Home actions
+    // Home & All-Wrong actions
     if (t.id === "btn-clear-search") { searchQuery = ""; render(); return; }
+    if (t.closest("[data-go-home-btn]")) { navigate(null); return; }
+    if (t.closest("[data-open-all-wrong]")) {
+      stopExamTimer();
+      examState = null;
+      location.hash = "#/all/wrong";
+      return;
+    }
+    if (allWrongMode) {
+      const awOpt = t.closest("[data-aw-opt]");
+      if (awOpt && allWrongQueue[allWrongIndex]) {
+        const item = allWrongQueue[allWrongIndex];
+        const targetSub = SUBJECTS.find(s => s.id === item.subId);
+        const q = targetSub && targetSub.mcq.find(x => x.id === item.qid);
+        if (!q) return;
+        const key = `${item.subId}:${item.qid}`;
+        if (typeof allWrongAnswers[key] === "number") return;
+        const ord = item.optOrder || q.options.map((_, i) => i);
+        const origIdx = ord[Number(awOpt.dataset.awOpt)];
+        allWrongAnswers[key] = origIdx;
+        const targetSt = getSubState(targetSub.id);
+        if (origIdx === q.answer) {
+          delete targetSt.wrongMcq[q.id];
+          targetSt.mastered[q.id] = true;
+          clearReminder(targetSub.id, q.id);
+        } else {
+          targetSt.wrongMcq[q.id] = true;
+        }
+        saveState(true);
+        render();
+        return;
+      }
+      if (t.id === "btn-aw-prev" && allWrongIndex > 0) { allWrongIndex--; render(); return; }
+      if (t.id === "btn-aw-next" && allWrongIndex < allWrongQueue.length - 1) { allWrongIndex++; render(); return; }
+      return;
+    }
     const openSubBtn = t.closest("[data-open-sub]");
     if (openSubBtn) { navigate(openSubBtn.dataset.openSub, "overview"); return; }
     const contBtn = t.closest("[data-continue-sub]");
@@ -2076,6 +2490,72 @@
 
     if (!sub) return;
     const st = getSubState(sub.id);
+
+    // Bookmark toggle (MCQ & Flashcards)
+    const starBtn = t.closest("[data-toggle-star]");
+    if (starBtn) {
+      const bid = starBtn.dataset.toggleStar;
+      if (!st.bookmarks) st.bookmarks = {};
+      if (st.bookmarks[bid]) { delete st.bookmarks[bid]; showToast("Đã bỏ lưu ⭐"); }
+      else { st.bookmarks[bid] = true; showToast("Đã lưu câu khó ⭐"); }
+      saveState(false);
+      render();
+      return;
+    }
+
+    // Writing Studio controls
+    const wtModeBtn = t.closest("[data-wt-mode]");
+    if (wtModeBtn) {
+      const ws = getWtState(wtModeBtn.dataset.wtId);
+      ws.mode = wtModeBtn.dataset.wtMode;
+      render();
+      return;
+    }
+    const wtLvlBtn = t.closest("[data-wt-level]");
+    if (wtLvlBtn) {
+      const ws = getWtState(wtLvlBtn.dataset.wtId);
+      ws.memLevel = wtLvlBtn.dataset.wtLevel;
+      render();
+      return;
+    }
+    const wtCheckBtn = t.closest("[data-wt-check]");
+    if (wtCheckBtn) {
+      const wid = wtCheckBtn.dataset.wtCheck;
+      const ws = getWtState(wid);
+      if (!String(ws.draft || "").trim()) { showToast("Bạn hãy gõ bài viết trước khi kiểm tra!"); return; }
+      ws.checked = true;
+      render();
+      const topic = (sub.writingTopics || []).find(x => x.id === wid);
+      if (topic && wtDiffTokens(topic.sampleText, ws.draft).pct >= 85) launchConfetti();
+      return;
+    }
+    const wtHintBtn = t.closest("[data-wt-hint]");
+    if (wtHintBtn) {
+      const wid = wtHintBtn.dataset.wtHint;
+      const topic = (sub.writingTopics || []).find(x => x.id === wid);
+      const ws = getWtState(wid);
+      const maxS = topic ? wtSplitSentences(topic.sampleText).length : 0;
+      ws.hintSent = ws.hintSent >= maxS ? 0 : ws.hintSent + 1;
+      render();
+      return;
+    }
+    const wtSampleBtn = t.closest("[data-wt-sample-toggle]");
+    if (wtSampleBtn) {
+      const ws = getWtState(wtSampleBtn.dataset.wtSampleToggle);
+      ws.showSample = !ws.showSample;
+      render();
+      return;
+    }
+    const wtClearBtn = t.closest("[data-wt-clear]");
+    if (wtClearBtn) {
+      const ws = getWtState(wtClearBtn.dataset.wtClear);
+      ws.draft = "";
+      ws.checked = false;
+      ws.hintSent = 0;
+      render();
+      showToast("Đã xóa để viết lại");
+      return;
+    }
 
     // Jump / Reset
     const jumpBtn = t.closest("[data-jump]");
@@ -2627,6 +3107,104 @@
     renderMusicDrawer();
   }
 
+  let sleepSecLeft = 0;
+  let sleepTimerId = null;
+  let pomoMode = "study"; // "study" | "break"
+  let pomoSecLeft = 25 * 60;
+  let pomoRunning = false;
+  let pomoTimerId = null;
+
+  function playSoftChime() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!ambCtx) ambCtx = new AudioCtx();
+      if (ambCtx.state === "suspended") ambCtx.resume().catch(() => {});
+      const osc = ambCtx.createOscillator();
+      const gain = ambCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(660, ambCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(880, ambCtx.currentTime + 0.18);
+      gain.gain.setValueAtTime(0.001, ambCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.18, ambCtx.currentTime + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, ambCtx.currentTime + 0.7);
+      osc.connect(gain);
+      gain.connect(ambCtx.destination);
+      osc.start();
+      osc.stop(ambCtx.currentTime + 0.72);
+    } catch (_) {}
+  }
+
+  function setSleepTimer(minutes) {
+    clearInterval(sleepTimerId);
+    sleepTimerId = null;
+    if (!minutes) {
+      sleepSecLeft = 0;
+      showToast("Đã tắt hẹn giờ nhạc");
+      renderMusicDrawer();
+      return;
+    }
+    sleepSecLeft = minutes * 60;
+    showToast(`Hẹn tắt nhạc sau ${minutes} phút`);
+    sleepTimerId = setInterval(() => {
+      sleepSecLeft = Math.max(0, sleepSecLeft - 1);
+      if (sleepSecLeft <= 0) {
+        clearInterval(sleepTimerId);
+        sleepTimerId = null;
+        const aud = document.getElementById("bg-audio");
+        if (aud) aud.pause();
+        stopAmbient();
+        playSoftChime();
+        showToast("Đã tự tắt nhạc theo hẹn giờ");
+      }
+      const el = document.getElementById("mdr-sleep-lbl");
+      if (el) el.textContent = sleepSecLeft > 0 ? `Còn ${fmtSec(sleepSecLeft)}` : "Đang tắt";
+    }, 1000);
+    renderMusicDrawer();
+  }
+
+  function togglePomo() {
+    if (pomoRunning) {
+      clearInterval(pomoTimerId);
+      pomoTimerId = null;
+      pomoRunning = false;
+      renderMusicDrawer();
+      return;
+    }
+    pomoRunning = true;
+    pomoTimerId = setInterval(() => {
+      pomoSecLeft = Math.max(0, pomoSecLeft - 1);
+      const clk = document.getElementById("mdr-pomo-clock");
+      if (clk) clk.textContent = fmtSec(pomoSecLeft);
+      if (pomoSecLeft <= 0) {
+        clearInterval(pomoTimerId);
+        pomoTimerId = null;
+        pomoRunning = false;
+        playSoftChime();
+        if (pomoMode === "study") {
+          pomoMode = "break";
+          pomoSecLeft = 5 * 60;
+          showToast("Hết 25p học! Nghỉ giải lao 5 phút nhé 🎉");
+        } else {
+          pomoMode = "study";
+          pomoSecLeft = 25 * 60;
+          showToast("Hết giờ nghỉ! Bắt đầu hiệp học mới 25p 💪");
+        }
+        renderMusicDrawer();
+      }
+    }, 1000);
+    renderMusicDrawer();
+  }
+
+  function resetPomo() {
+    clearInterval(pomoTimerId);
+    pomoTimerId = null;
+    pomoRunning = false;
+    pomoMode = "study";
+    pomoSecLeft = 25 * 60;
+    renderMusicDrawer();
+  }
+
   function renderMusicDrawer() {
     const drawer = document.getElementById("music-drawer");
     if (!drawer) return;
@@ -2703,6 +3281,25 @@
         <span>🎚</span>
         <input type="range" id="mdr-amb-vol" min="0" max="100" value="${Math.round(ambVol * 100)}" aria-label="Âm lượng nền offline" />
         <span>${Math.round(ambVol * 100)}%</span>
+      </div>
+
+      <div class="mdr-sec-title"><span>Hẹn tắt nhạc</span><span id="mdr-sleep-lbl">${sleepSecLeft > 0 ? `Còn ${fmtSec(sleepSecLeft)}` : "Đang tắt"}</span></div>
+      <div class="mdr-timer-grid">
+        <button type="button" class="mdr-amb-btn ${sleepSecLeft === 0 ? "active" : ""}" data-sleep="0">Tắt</button>
+        <button type="button" class="mdr-amb-btn ${sleepSecLeft > 0 && sleepSecLeft <= 900 ? "active" : ""}" data-sleep="15">15p</button>
+        <button type="button" class="mdr-amb-btn ${sleepSecLeft > 900 && sleepSecLeft <= 1800 ? "active" : ""}" data-sleep="30">30p</button>
+        <button type="button" class="mdr-amb-btn ${sleepSecLeft > 1800 ? "active" : ""}" data-sleep="45">45p</button>
+      </div>
+
+      <div class="mdr-pomo-box">
+        <div>
+          <div class="mdr-pomo-clock" id="mdr-pomo-clock">${fmtSec(pomoSecLeft)}</div>
+          <div class="mdr-pomo-lbl">Pomodoro · ${pomoMode === "study" ? "Tập trung học (25p)" : "Nghỉ giải lao (5p)"}</div>
+        </div>
+        <div style="display:flex;gap:4px;">
+          <button type="button" class="chip-btn ${pomoRunning ? "chip-toggle-on" : ""}" id="btn-pomo-toggle">${pomoRunning ? "Tạm dừng" : "Bắt đầu"}</button>
+          <button type="button" class="chip-btn" id="btn-pomo-reset" title="Đặt lại 25:00">↺</button>
+        </div>
       </div>
     `;
     drawer.classList.remove("hidden");
@@ -2848,7 +3445,11 @@
       const tr = t.closest("[data-bg-idx]");
       if (tr) { playTrackAt(Number(tr.dataset.bgIdx), true); return; }
       const amb = t.closest("[data-amb]");
-      if (amb) { startAmbient(amb.dataset.amb); }
+      if (amb) { startAmbient(amb.dataset.amb); return; }
+      const slp = t.closest("[data-sleep]");
+      if (slp) { setSleepTimer(Number(slp.dataset.sleep) || 0); return; }
+      if (t.closest("#btn-pomo-toggle")) { togglePomo(); return; }
+      if (t.closest("#btn-pomo-reset")) { resetPomo(); return; }
     });
 
     drawer.addEventListener("input", e => {

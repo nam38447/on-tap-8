@@ -833,5 +833,43 @@ window.registerSubject({
       ],
       shortPlain: "25. ...is keen on playing badminton with his friends after school.\n26. ...much more slowly than a combine harvester.\n27. ...the opening ceremony of the festival unless you hurry up.\n28. ...; therefore, she turned off her phone.\nĐoạn văn: Causes (exams, homework, expectations) → Effects (tired, poor sleep) → Solutions (schedule, sports, sleep, talk to family)."
     }
+  ],
+  writingTopics: [
+    {
+      id: "en_wt_online",
+      subject: "tht1",
+      title: "Disadvantages of online learning",
+      points: "1,5 điểm",
+      targetWords: [80, 100],
+      prompt: "Write a paragraph (80 - 100 words) about the disadvantages of online learning (1,5 points).",
+      ideas: [
+        "Students are easily distracted at home.",
+        "It is hard to concentrate on online lessons.",
+        "There is little interaction between teachers and students.",
+        "Studying online is bad for students’ eyes. (ý gốc trong phiếu ghi 'eye' — nên viết 'eyes')"
+      ],
+      mnemonic: "Mở (many disadvantages) → Firstly (easily distracted: phones, TV, games, family) → Secondly (hard to concentrate: bored, computer) → Finally (little interaction: communicate directly) → Kết (To sum up)",
+      sampleText: "There are many disadvantages of online learning. Firstly, students are easily distracted at home. For example, there are many distractions such as mobile phones, television, games or family members. Secondly, it is hard to concentrate on online lessons. For example, students may feel bored or lose their attention when studying in front of a computer for a long time. Finally, there is little interaction between teachers and students. Students cannot communicate directly with their teachers or classmates. To sum up, we have a lot of disadvantages of online learning.",
+      clozeText: "There are many {{disadvantages of online learning}}. {{Firstly}}, students are {{easily distracted at home}}. For example, there are many distractions such as {{mobile phones, television, games or family members}}. {{Secondly}}, it is {{hard to concentrate}} on online lessons. For example, students may {{feel bored or lose their attention}} when studying in front of a computer for a long time. {{Finally}}, there is {{little interaction}} between teachers and students. Students cannot {{communicate directly}} with their teachers or classmates. {{To sum up}}, we have a lot of disadvantages of online learning.",
+      translation: "Có nhiều bất lợi của việc học trực tuyến. Thứ nhất, học sinh dễ bị xao nhãng ở nhà. Ví dụ, có nhiều thứ gây mất tập trung như điện thoại di động, ti vi, trò chơi điện tử hoặc các thành viên trong gia đình. Thứ hai, rất khó để tập trung vào các bài học trực tuyến. Ví dụ, học sinh có thể cảm thấy chán hoặc mất sự chú ý khi học trước máy tính trong thời gian dài. Cuối cùng, có ít sự tương tác giữa giáo viên và học sinh. Học sinh không thể giao tiếp trực tiếp với giáo viên hoặc bạn cùng lớp. Tóm lại, chúng ta gặp rất nhiều bất lợi của việc học trực tuyến.",
+      note: "Đã chỉnh nhẹ lỗi viết hoa sau dấu phẩy (Firstly, students...) và thêm dấu chấm cuối đoạn cho chuẩn ngữ pháp bài thi."
+    },
+    {
+      id: "en_wt_stress",
+      subject: "tht2",
+      title: "Teenage stress (Causes & Solutions)",
+      points: "Đề THT 2",
+      targetWords: [80, 100],
+      prompt: "Write a paragraph (80 - 100 words) about stress that teenagers face and how you reduce it.",
+      ideas: [
+        "Causes: exams, too much homework, parents' expectations.",
+        "Effects: tired, worried, unable to sleep well.",
+        "Solutions: weekly study schedule, play sports, listen to music, get enough sleep."
+      ],
+      mnemonic: "Mở (stressed because of...) → Effects (tired, worried, sleep) → Solutions (schedule + badminton/music/talk + sleep/limit screen) → Kết (stay calm, study effectively)",
+      sampleText: "Nowadays, many teenagers feel stressed because of exams, too much homework, and parents' expectations. Stress makes me feel tired, worried, and unable to sleep well. To reduce stress, I usually make a weekly study schedule to manage my time better. I also play badminton, listen to music, and talk with my friends or parents. Moreover, I try to get enough sleep and limit my screen time. These habits help me stay calm and study more effectively.",
+      clozeText: "Nowadays, many teenagers feel stressed because of {{exams, too much homework, and parents' expectations}}. Stress makes me feel {{tired, worried, and unable to sleep well}}. To reduce stress, I usually {{make a weekly study schedule}} to manage my time better. I also {{play badminton}}, listen to music, and talk with my friends or parents. Moreover, I try to {{get enough sleep}} and limit my screen time. These habits help me {{stay calm and study more effectively}}.",
+      translation: "Ngày nay, nhiều thanh thiếu niên cảm thấy căng thẳng vì kỳ thi, quá nhiều bài tập về nhà và kỳ vọng của cha mẹ. Căng thẳng khiến em cảm thấy mệt mỏi, lo lắng và không ngủ ngon. Để giảm căng thẳng, em thường lập thời khóa biểu học tập hàng tuần để quản lý thời gian tốt hơn. Em cũng chơi cầu lông, nghe nhạc và trò chuyện với bạn bè hoặc cha mẹ. Hơn nữa, em cố gắng ngủ đủ giấc và hạn chế thời gian dùng màn hình. Những thói quen này giúp em giữ bình tĩnh và học tập hiệu quả hơn."
+    }
   ]
 });
