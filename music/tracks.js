@@ -8,5 +8,6 @@ window.STUDY_MUSIC = [
   { id: "ngay-dem-nho-nhung", title: "Lại Bốc Một Quẻ Nữa", artist: "Nhạc Trung chill · 0:30", icon: "🌸", src: "audio/music/ngay-dem-nho-nhung.mp3" },
   { id: "violin-night", title: "Violin Đêm Tuyết", artist: "Violin cover · 0:28", icon: "❄️", src: "audio/music/violin-night.mp3" },
   { id: "tieng-thet", title: "Alan Lyrics (Đoạn ngắn)", artist: "TikTok @alanlyrics_05 · 0:48", icon: "🌙", src: "audio/music/tieng-thet.mp3" },
+  { id: "akzen-soundcloud", title: "Akzen Edit (Night Walk)", artist: "Akzen SoundCloud (@hnh_theend) · 4:28", icon: "🌃", src: "audio/music/akzen-soundcloud.mp3" },
   { id: "nhac-khong-loi-mix", title: "Nhạc không lời Mix (34p)", artist: "Sacred Play, Collapsing World…", icon: "🎶", src: "audio/music/nhac-khong-loi-mix.mp3" }
 ];
