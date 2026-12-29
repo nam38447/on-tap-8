@@ -4,8 +4,8 @@ window.registerSubject({
   term: "Cuối kì 1",
   icon: "💻",
   accent: "#0284c7",
-  description: "Phần Trắc nghiệm cuối kì 1: 24 câu nhiều lựa chọn + 6 câu Đúng/Sai (12 ý). Phần Tự luận (Câu 31–36) sẽ bổ sung sau.",
-  notice: "<strong>Ghi chú:</strong> Đã cập nhật đủ <strong>Phần Trắc nghiệm (Câu 1–30)</strong>. <strong>Phần Tự luận (Câu 31–36)</strong> tạm để trống chờ bạn gửi bổ sung sau.",
+  description: "Đề cương cuối kì 1 đầy đủ: 24 câu trắc nghiệm + 6 câu Đúng/Sai (12 ý) + 6 câu Tự luận (Câu 31–36).",
+  notice: "",
   tags: {
     ls:    { label: "Lịch sử MT & Số", fg: "#7c3aed", bg: "#ede9fe", darkFg: "#c4b5fd", darkBg: "#2e1065" },
     excel: { label: "Bảng tính Excel", fg: "#047857", bg: "#d1fae5", darkFg: "#6ee7b7", darkBg: "#064e3b" },
@@ -300,6 +300,70 @@ window.registerSubject({
         { k: "a", text: "Nếu tin vào quảng cáo thiếu kiểm chứng này, người tiêu dùng có thể vừa mất tiền lãng phí vừa ảnh hưởng xấu đến sức khỏe.", ans: true, why: "Đúng — tiềm ẩn rủi ro tài chính và sức khỏe." },
         { k: "b", text: "Đây là thông tin có độ tin cậy thấp vì nhà sản xuất có thể phóng đại lợi ích sản phẩm và không có chứng cứ khoa học đi kèm.", ans: true, why: "Đúng — quảng cáo thổi phồng “chữa khỏi 100% sau 7 ngày” không có bằng chứng khoa học." }
       ]
+    }
+  ],
+  essays: [
+    {
+      id: "the31", num: 31, pts: "Tự luận", subject: "excel",
+      question: "Một công ti phần mềm quy định tiền thưởng cho nhân viên bán hàng bằng Doanh số × Tỉ lệ thưởng. Trong bảng tính, cột D là Doanh số (từ D4 đến D10), tỉ lệ thưởng 10% được lưu cố định tại ô E2. Em hãy viết công thức tại ô E4 để tính tiền thưởng cho nhân viên đầu tiên sao cho có thể sao chép xuống đến ô E10, và giải thích ngắn gọn vì sao phải dùng địa chỉ tuyệt đối cho E2.",
+      mnemonic: "=D4*$E$2 → cố định ô tỉ lệ thưởng 10%",
+      bullets: [
+        "Công thức tại E4: {{=D4*$E$2}}.",
+        "Giải thích: Phải dùng {{địa chỉ tuyệt đối $E$2}} để khi sao chép công thức xuống các hàng dưới, địa chỉ ô chứa {{tỉ lệ thưởng 10% không bị thay đổi}}."
+      ],
+      shortPlain: "Công thức tại E4: =D4*$E$2.\nGiải thích: Dùng địa chỉ tuyệt đối $E$2 để khi sao chép xuống các hàng dưới, ô chứa tỉ lệ thưởng 10% không bị thay đổi."
+    },
+    {
+      id: "the32", num: 32, pts: "Tự luận", subject: "excel",
+      question: "Em hãy nêu một tình huống thực tế cần sử dụng chức năng sắp xếp dữ liệu theo 2 tiêu chí và trình bày tóm tắt các bước thực hiện sắp xếp giảm dần theo 2 tiêu chí đó trong hộp thoại Sort.",
+      mnemonic: "Data → Sort → Sort by (Largest to Smallest) → Add Level → Then by → OK",
+      bullets: [
+        "Tình huống: Xếp hạng học sinh theo {{điểm Tổng kết giảm dần}}, nếu bằng nhau xếp theo {{điểm Toán giảm dần}}.",
+        "Bước 1: Chọn vùng dữ liệu → {{Data}} → {{Sort}}.",
+        "Bước 2: Chọn tiêu chí 1 ({{Sort by}}) là cột Tổng kết, Order chọn {{Largest to Smallest}}.",
+        "Bước 3: Nhấn {{Add Level}} → Chọn tiêu chí 2 ({{Then by}}) là cột Toán, Order chọn {{Largest to Smallest}} → {{OK}}."
+      ],
+      shortPlain: "Tình huống: Xếp theo Tổng kết giảm dần, trùng thì theo Toán giảm dần.\nCác bước: Chọn vùng → Data → Sort → Sort by (Tổng kết, Largest to Smallest) → Add Level → Then by (Toán, Largest to Smallest) → OK."
+    },
+    {
+      id: "the33", num: 33, pts: "Tự luận", subject: "word",
+      question: "Khi làm tờ rơi quảng cáo CLB Tiếng Anh bằng phần mềm soạn thảo văn bản, em muốn chèn một hình mũi tên cong để chỉ vào thời gian sinh hoạt và tô màu vàng cho mũi tên đó. Em hãy nêu các bước thực hiện thao tác vẽ hình đồ họa và đổi màu nền cho hình đó.",
+      mnemonic: "Vẽ: Insert → Shapes → Block Arrows | Màu: Format → Shape Fill → Vàng",
+      bullets: [
+        "Vẽ hình: {{Insert}} → {{Shapes}} → Chọn mẫu mũi tên trong nhóm {{Block Arrows}} → Kéo thả chuột để vẽ.",
+        "Đổi màu: Chọn hình → {{Format}} → {{Shape Fill}} → Chọn {{màu vàng}}."
+      ],
+      shortPlain: "Vẽ hình: Insert → Shapes → nhóm Block Arrows → kéo thả vẽ.\nĐổi màu: Chọn hình → Format → Shape Fill → màu vàng."
+    },
+    {
+      id: "the34", num: 34, pts: "Tự luận", subject: "excel",
+      question: "Bạn Nam lập bảng tính chi tiêu mua đồ dùng học tập: cột C là Đơn giá, cột D là Số lượng, ô E2 lưu thuế VAT là 8%. Viết công thức tại ô E5 để tính Tiền thuế VAT (= Đơn giá × Số lượng × Thuế VAT) sao cho khi sao chép công thức xuống các hàng dưới vẫn đúng.",
+      mnemonic: "Đơn giá × Số lượng × VAT cố định → =C5*D5*$E$2",
+      bullets: [
+        "Công thức tại E5: {{=C5*D5*$E$2}}."
+      ],
+      shortPlain: "Công thức tại E5: =C5*D5*$E$2 (dùng $E$2 để cố định ô thuế VAT 8%)."
+    },
+    {
+      id: "the35", num: 35, pts: "Tự luận", subject: "excel",
+      question: "Trong bảng thống kê thời gian sử dụng thiết bị số của các lớp khối 8 (cột Lớp, cột Từ 3-4 giờ), em muốn lọc ra các lớp có số học sinh sử dụng thiết bị số từ 3-4 giờ lớn hơn hoặc bằng 10 học sinh. Em hãy nêu cách sử dụng tùy chọn Number Filters để thực hiện yêu cầu này.",
+      mnemonic: "Data → Filter → cột Từ 3-4 giờ → Number Filters → Greater Than Or Equal To… → 10 → OK",
+      bullets: [
+        "Bước 1: Chọn vùng dữ liệu → {{Data}} → {{Filter}}.",
+        "Bước 2: Nháy nút lọc ở cột {{Từ 3-4 giờ}} → Chọn {{Number Filters}}.",
+        "Bước 3: Chọn {{Greater Than Or Equal To...}} → Nhập {{10}} → {{OK}}."
+      ],
+      shortPlain: "Chọn vùng dữ liệu → Data → Filter → nút lọc cột Từ 3-4 giờ → Number Filters → Greater Than Or Equal To... → nhập 10 → OK."
+    },
+    {
+      id: "the36", num: 36, pts: "Tự luận", subject: "word",
+      question: "Em hãy trình bày cách kết hợp danh sách có thứ tự và danh sách dấu đầu dòng để soạn thảo bản kế hoạch hoạt động của nhóm (gồm 2 mục lớn: 1) Chuẩn bị, 2) Thực hiện; dưới mỗi mục lớn có 2 công việc nhỏ đánh dấu đầu dòng). Việc sử dụng danh sách liệt kê này mang lại lợi ích gì cho văn bản?",
+      mnemonic: "Mục lớn: Numbering | Mục nhỏ: Bullets + Tab / Increase Indent | Lợi ích: Rõ ràng, khoa học, thẩm mĩ",
+      bullets: [
+        "Cách làm: Nhập các mục lớn chọn {{Home}} → {{Numbering}}; các công việc nhỏ bên dưới chọn {{Home}} → {{Bullets}} (tăng thụt lề bằng phím {{Tab}} hoặc {{Increase Indent}}).",
+        "Lợi ích: Giúp văn bản {{rõ ràng, khoa học, dễ theo dõi}} và có {{tính thẩm mĩ cao}}."
+      ],
+      shortPlain: "Cách làm: Mục lớn → Home → Numbering; công việc nhỏ → Home → Bullets (thụt lề bằng Tab hoặc Increase Indent).\nLợi ích: Văn bản rõ ràng, khoa học, dễ theo dõi, tính thẩm mĩ cao."
     }
   ]
 });
