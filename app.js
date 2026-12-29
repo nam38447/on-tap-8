@@ -3,6 +3,7 @@
   const STORE_KEY = "on_tap_8_hub_v1";
   const LEGACY_KEY = "on_tap_su_dia_8_v1";
   const THEME_KEY = "on_tap_8_theme_v1";
+  const GOALS_KEY = "on_tap_8_goals_v1";
   const MAX_EXITS = 3;
   const MAX_REMINDER_SHOWS = 3;
   const REMINDER_COOLDOWN_MS = 28000;
@@ -74,6 +75,104 @@
   function todayStr() {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function loadGoals() {
+    const today = todayStr();
+    const base = { examDate: "", dailyGoal: 20, daily: { date: today, count: 0 } };
+    try {
+      const raw = localStorage.getItem(GOALS_KEY);
+      if (!raw) return base;
+      const p = JSON.parse(raw);
+      if (!p || typeof p !== "object") return base;
+      const daily = (p.daily && p.daily.date === today) ? { date: today, count: Number(p.daily.count) || 0 } : { date: today, count: 0 };
+      const goal = [10, 20, 30, 50].includes(Number(p.dailyGoal)) ? Number(p.dailyGoal) : 20;
+      const examDate = /^\d{4}-\d{2}-\d{2}$/.test(String(p.examDate || "")) ? String(p.examDate) : "";
+      return { examDate, dailyGoal: goal, daily };
+    } catch (_) {
+      return base;
+    }
+  }
+
+  let goals = loadGoals();
+
+  function saveGoals() {
+    try { localStorage.setItem(GOALS_KEY, JSON.stringify(goals)); } catch (_) {}
+  }
+
+  function bumpDailyGoal(n = 1) {
+    const today = todayStr();
+    if (!goals.daily || goals.daily.date !== today) goals.daily = { date: today, count: 0 };
+    const prev = goals.daily.count;
+    goals.daily.count += Math.max(0, Number(n) || 0);
+    saveGoals();
+    if (prev < goals.dailyGoal && goals.daily.count >= goals.dailyGoal) {
+      showToast(`🎉 Đạt mục tiêu hôm nay (${goals.dailyGoal} câu)! Tuyệt vời!`);
+      launchConfetti();
+    }
+  }
+
+  function getExamCountdownInfo(dateStr) {
+    if (!dateStr) return null;
+    const parts = dateStr.split("-").map(Number);
+    if (parts.length !== 3) return null;
+    const target = new Date(parts[0], parts[1] - 1, parts[2]);
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diffDays = Math.round((target.getTime() - today.getTime()) / 86400000);
+    const fmt = `${String(parts[2]).padStart(2, "0")}/${String(parts[1]).padStart(2, "0")}/${parts[0]}`;
+    return { diffDays, fmt };
+  }
+
+  function openGoalModal() {
+    const presets = [10, 20, 30, 50];
+    openModal("🎯 Ngày thi HK1 & Mục tiêu ngày", `
+      <div style="display:flex; flex-direction:column; gap:0.85rem;">
+        <div>
+          <label for="goal-date-input" style="display:block; font-size:0.85rem; font-weight:700; color:var(--text-strong); margin-bottom:0.35rem;">Ngày thi dự kiến</label>
+          <input type="date" id="goal-date-input" class="goal-date-input" value="${escapeHtml(goals.examDate || "")}" />
+        </div>
+        <div>
+          <div style="font-size:0.85rem; font-weight:700; color:var(--text-strong); margin-bottom:0.35rem;">Mục tiêu câu mỗi ngày</div>
+          <div class="filter-strip" id="goal-preset-strip">
+            ${presets.map(n => `<button type="button" class="chip-btn ${goals.dailyGoal === n ? "active" : ""}" data-goal-preset="${n}">${n} câu/ngày</button>`).join("")}
+          </div>
+        </div>
+        <div class="modal-actions">
+          ${goals.examDate ? `<button type="button" class="btn" id="btn-goal-clear-date">Xóa ngày thi</button>` : ""}
+          <button type="button" class="btn" id="btn-goal-cancel">Đóng</button>
+          <button type="button" class="btn btn-primary" id="btn-goal-save">Lưu cài đặt</button>
+        </div>
+      </div>
+    `);
+    let chosenGoal = goals.dailyGoal;
+    document.getElementById("goal-preset-strip").onclick = ev => {
+      const b = ev.target.closest("[data-goal-preset]");
+      if (!b) return;
+      chosenGoal = Number(b.dataset.goalPreset);
+      document.querySelectorAll("#goal-preset-strip .chip-btn").forEach(x => x.classList.toggle("active", x === b));
+    };
+    const clearBtn = document.getElementById("btn-goal-clear-date");
+    if (clearBtn) {
+      clearBtn.onclick = () => {
+        goals.examDate = "";
+        goals.dailyGoal = chosenGoal;
+        saveGoals();
+        closeModal();
+        render();
+        showToast("Đã xóa ngày thi");
+      };
+    }
+    document.getElementById("btn-goal-cancel").onclick = closeModal;
+    document.getElementById("btn-goal-save").onclick = () => {
+      const val = document.getElementById("goal-date-input").value || "";
+      goals.examDate = /^\d{4}-\d{2}-\d{2}$/.test(val) ? val : "";
+      goals.dailyGoal = chosenGoal;
+      saveGoals();
+      closeModal();
+      render();
+      showToast("Đã lưu mục tiêu ôn tập!");
+    };
   }
 
   function defaultSubjectState() {
@@ -514,6 +613,118 @@
     return wtStateById[id];
   }
 
+  // Essay self-write keyword grader per-essay UI state
+  const ewStateById = {};
+  function getEwState(id) {
+    if (!ewStateById[id]) {
+      ewStateById[id] = { open: false, draft: "", checked: false, peek: false };
+    }
+    return ewStateById[id];
+  }
+
+  // Clean Cheat Sheet / Print view toggles
+  const sheetSections = { clusters: true, mcq: true, tf: true, essay: true, writing: true };
+
+  function normPlain(s) {
+    return String(s || "")
+      .toLowerCase()
+      .replace(/[“”"'`’‘]/g, "")
+      .replace(/[.,;:!?()\[\]{}]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function normFold(s) {
+    return normPlain(s)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d");
+  }
+
+  function normFormula(s) {
+    return String(s || "").toLowerCase().replace(/\s+/g, "");
+  }
+
+  function extractEssayKeywords(es) {
+    const raw = (es.bullets || []).join(" \n ");
+    const seen = new Set();
+    const list = [];
+    const re = /\{\{(.+?)\}\}/g;
+    let m;
+    while ((m = re.exec(raw)) !== null) {
+      const cleaned = m[1].replace(/^[\s.,;:!?–-]+|[\s.,;:!?–-]+$/g, "").trim();
+      const key = normFold(cleaned);
+      if (cleaned && key && !seen.has(key)) {
+        seen.add(key);
+        list.push(cleaned);
+      }
+    }
+    return list;
+  }
+
+  function gradeEssayDraft(es, draft) {
+    const keywords = extractEssayKeywords(es);
+    const dFormula = normFormula(draft);
+    const dPlain = normPlain(draft);
+    const dFold = normFold(draft);
+    const stopWords = new Set(["va", "cua", "la", "cac", "co", "duoc", "cho", "trong", "khong", "den", "tu", "o", "khi", "voi", "mot", "nhung", "se", "the", "a", "an", "to", "of", "in", "on", "for", "and", "is", "are", "with"]);
+    const dWordSet = new Set(dFold.split(" ").filter(Boolean));
+    const results = keywords.map(kw => {
+      const isFormula = /[=*$/]/.test(kw) && !/\s{1,}[a-zà-ỹ]{3,}/i.test(kw);
+      let ok = false;
+      if (isFormula) {
+        ok = dFormula.includes(normFormula(kw));
+      } else {
+        const kPlain = normPlain(kw);
+        const kFold = normFold(kw);
+        if (kPlain && (dPlain.includes(kPlain) || dFold.includes(kFold))) {
+          ok = true;
+        } else {
+          const toks = kFold.split(" ").filter(t => t.length >= 2 && !stopWords.has(t));
+          const checkToks = toks.length > 0 ? toks : kFold.split(" ").filter(Boolean);
+          if (checkToks.length > 0) {
+            const matched = checkToks.filter(t => dWordSet.has(t)).length;
+            ok = (matched / checkToks.length) >= 0.65;
+          }
+        }
+      }
+      return { kw, ok };
+    });
+    const matched = results.filter(r => r.ok).length;
+    const total = results.length;
+    const pct = total ? Math.round((matched / total) * 100) : 0;
+    return { results, matched, total, pct };
+  }
+
+  function getWeakTopics(sub) {
+    const st = getSubState(sub.id);
+    const entries = Object.entries(sub.tags || {});
+    if (!entries.length) return [];
+    return entries.map(([key, info]) => {
+      const mcqs = (sub.mcq || []).filter(q => q.subject === key);
+      const mcqDone = mcqs.filter(q => typeof st.mcqAnswers[q.id] === "number").length;
+      const mcqRight = mcqs.filter(q => st.mcqAnswers[q.id] === q.answer).length;
+      const mcqWrong = mcqs.filter(q => st.wrongMcq && st.wrongMcq[q.id]).length;
+      const tfGroups = (sub.trueFalse || []).filter(g => g.subject === key);
+      let tfDone = 0, tfRight = 0, tfWrong = 0;
+      tfGroups.forEach(g => {
+        g.items.forEach(it => {
+          const k = `${g.id}_${it.k}`;
+          if (typeof st.tfAnswers[k] === "boolean") {
+            tfDone++;
+            if (st.tfAnswers[k] === it.ans) tfRight++;
+            else tfWrong++;
+          }
+        });
+      });
+      const done = mcqDone + tfDone;
+      const right = mcqRight + tfRight;
+      const wrong = mcqWrong + tfWrong;
+      const acc = done > 0 ? Math.round((right / done) * 100) : null;
+      return { key, label: info.label, mcqTotal: mcqs.length, done, right, wrong, acc };
+    }).filter(t => t.mcqTotal > 0 || t.done > 0);
+  }
+
   function buildAllWrongQueue() {
     const items = [];
     for (const s of SUBJECTS) {
@@ -565,12 +776,20 @@
     return list;
   }
 
+  function getExamTfGroups(sub, tagKey = "all") {
+    const list = sub.trueFalse || [];
+    if (tagKey && tagKey !== "all") return list.filter(g => g.subject === tagKey);
+    return list;
+  }
+
   function getExamConfig(sub) {
     const def = getExamDefault(sub);
+    const hasTf = (sub.trueFalse || []).length > 0;
     if (!examSetupBySub[sub.id]) {
-      examSetupBySub[sub.id] = { count: def.count, minutes: def.minutes, tag: "all", shuffle: true };
+      examSetupBySub[sub.id] = { count: def.count, minutes: def.minutes, tag: "all", shuffle: true, includeTf: hasTf };
     }
     const cfg = examSetupBySub[sub.id];
+    if (typeof cfg.includeTf !== "boolean") cfg.includeTf = hasTf;
     const poolLen = getExamPool(sub, cfg.tag).length || def.total;
     if (cfg.count > poolLen) cfg.count = poolLen;
     if (cfg.count < Math.min(4, poolLen)) cfg.count = Math.min(4, poolLen);
@@ -650,8 +869,8 @@
     }
     const tabs = getAvailableTabs(sub).map(t => t.id);
     currentSubId = sub.id;
-    activeTab = tabs.includes(tab) ? tab : "overview";
-    touchLastStudy(sub.id, activeTab);
+    activeTab = tab === "sheet" ? "sheet" : (tabs.includes(tab) ? tab : "overview");
+    if (activeTab !== "sheet") touchLastStudy(sub.id, activeTab);
     resetPerSubjectFilters(sub);
   }
 
@@ -687,6 +906,9 @@
       pendingQuizPreset = null;
       if (pre.filter === "wrong") {
         quizFilter = "wrong";
+        quizOrder = getFilteredMcqIds(sub);
+      } else if (pre.filter && pre.filter.startsWith("tag:")) {
+        quizFilter = pre.filter;
         quizOrder = getFilteredMcqIds(sub);
       } else if (pre.qid) {
         const pos = quizOrder.indexOf(pre.qid);
@@ -846,7 +1068,7 @@
     const nav = document.getElementById("bottom-nav");
     if (!nav) return;
     const sub = getCurrentSubject();
-    if (!sub || (examState && examState.subId === sub.id)) {
+    if (!sub || activeTab === "sheet" || (examState && examState.subId === sub.id)) {
       nav.classList.add("hidden");
       nav.innerHTML = "";
       document.body.classList.remove("has-bottom-nav");
@@ -1058,6 +1280,7 @@
         </div>
       </section>
       ${renderTempSavePill()}
+      ${renderGoalCard()}
       ${stripHtml}
 
       <div class="search-wrap">
@@ -1074,6 +1297,211 @@
         <h3 class="section-title">Môn đã sẵn sàng (${SUBJECTS.length})</h3>
       </div>
       <div class="subject-grid">${activeCards}</div>
+    `;
+  }
+
+  function renderGoalCard() {
+    const today = todayStr();
+    const doneToday = (goals.daily && goals.daily.date === today) ? (Number(goals.daily.count) || 0) : 0;
+    const target = goals.dailyGoal || 20;
+    const pct = Math.min(100, Math.round((doneToday / Math.max(1, target)) * 100));
+    const cd = getExamCountdownInfo(goals.examDate);
+    let badgeHtml = `<div class="goal-cd-badge"><strong>📅</strong><span>Chưa đặt</span></div>`;
+    let titleHtml = `Đặt ngày thi HK1`;
+    let subHtml = `Chạm để hẹn ngày thi &amp; mục tiêu mỗi ngày`;
+    if (cd) {
+      if (cd.diffDays > 0) {
+        badgeHtml = `<div class="goal-cd-badge ${cd.diffDays <= 3 ? "urgent" : ""}"><strong>${cd.diffDays}</strong><span>ngày nữa</span></div>`;
+        titleHtml = cd.diffDays <= 3 ? `Sắp thi HK1 rồi! 🔥` : `Đếm ngược thi HK1`;
+        subHtml = `Ngày thi: ${escapeHtml(cd.fmt)}`;
+      } else if (cd.diffDays === 0) {
+        badgeHtml = `<div class="goal-cd-badge urgent"><strong>0</strong><span>hôm nay</span></div>`;
+        titleHtml = `Hôm nay thi HK1 — Bình tĩnh, tự tin! 💪`;
+        subHtml = `Ngày thi: ${escapeHtml(cd.fmt)}`;
+      } else {
+        badgeHtml = `<div class="goal-cd-badge"><strong>✓</strong><span>đã qua</span></div>`;
+        titleHtml = `Đã qua ngày thi (${escapeHtml(cd.fmt)})`;
+        subHtml = `Chạm để đổi ngày thi mới`;
+      }
+    }
+    const isOfflineReady = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+    return `
+      <div class="goal-card">
+        <button type="button" class="goal-left" id="btn-open-goals" style="background:none;border:0;padding:0;text-align:left;cursor:pointer;font:inherit;">
+          ${badgeHtml}
+          <div style="min-width:0;">
+            <div class="goal-title">${titleHtml}</div>
+            <div class="goal-sub">${subHtml}</div>
+            ${isOfflineReady ? `<span class="goal-offline-pill" style="margin-top:4px;">📶 Sẵn sàng học offline</span>` : ""}
+          </div>
+        </button>
+        <div class="goal-right">
+          <div class="goal-right-top">
+            <span>🎯 Hôm nay: ${doneToday} / ${target} câu</span>
+            <button type="button" class="chip-btn" id="btn-open-goals-cfg" style="padding:3px 9px;font-size:0.74rem;">Cài đặt</button>
+          </div>
+          <div class="goal-bar-track"><div class="goal-bar-fill ${pct >= 100 ? "done" : ""}" style="width:${pct}%"></div></div>
+          <div class="small-muted">${pct >= 100 ? "🎉 Đã đạt mục tiêu hôm nay!" : `Còn ${Math.max(0, target - doneToday)} câu để xong mục tiêu ngày.`}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTopicStatsCard(sub) {
+    const rows = getWeakTopics(sub);
+    if (!rows.length) return "";
+    rows.sort((a, b) => {
+      if (b.wrong !== a.wrong) return b.wrong - a.wrong;
+      const aa = a.acc === null ? 101 : a.acc;
+      const bb = b.acc === null ? 101 : b.acc;
+      return aa - bb;
+    });
+    const html = rows.map(r => {
+      const pct = r.acc === null ? 0 : r.acc;
+      const isWeak = r.wrong > 0 || (r.acc !== null && r.acc < 70);
+      const barCls = r.acc === null ? "" : (r.acc >= 80 ? "" : (r.acc >= 60 ? "mid" : "low"));
+      return `
+        <div class="topic-row ${isWeak ? "weak" : ""}">
+          <div class="topic-row-top">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${tagBadge(sub, r.key)}
+              ${isWeak ? `<span class="badge badge-warn">⚠️ Cần ôn</span>` : (r.done > 0 && r.acc >= 80 ? `<span class="badge badge-ok">Vững</span>` : "")}
+            </div>
+            <div class="topic-row-meta">
+              <span>${r.done > 0 ? `Đúng ${r.acc}% (${r.right}/${r.done})` : "Chưa làm"}${r.wrong > 0 ? ` · Sai ${r.wrong}` : ""}</span>
+              ${r.mcqTotal > 0 ? `<button type="button" class="chip-btn" style="padding:2px 8px;font-size:0.72rem;" data-weak-topic="${escapeHtml(r.key)}">Luyện →</button>` : ""}
+            </div>
+          </div>
+          <div class="topic-bar"><div class="topic-bar-fill ${barCls}" style="width:${pct}%"></div></div>
+        </div>
+      `;
+    }).join("");
+    return `
+      <div class="card">
+        <h3 class="section-title" style="margin-bottom:0.6rem;">📊 Phân tích chuyên đề &amp; điểm yếu</h3>
+        <div class="topic-stats">${html}</div>
+      </div>
+    `;
+  }
+
+  function renderCheatSheet(sub) {
+    const letters = ["A", "B", "C", "D", "E"];
+    const hasClusters = (sub.clusters || []).length > 0;
+    const hasMcq = (sub.mcq || []).length > 0;
+    const hasTf = (sub.trueFalse || []).length > 0;
+    const hasEssay = (sub.shortAnswers || []).length > 0 || (sub.essays || []).length > 0;
+    const hasWt = (sub.writingTopics || []).length > 0;
+    const fmtKw = s => escapeHtml(String(s || "")).replace(/\{\{(.+?)\}\}/g, '<span class="sheet-kw">$1</span>');
+    const secToggle = (key, label, show) => show
+      ? `<button type="button" class="chip-btn ${sheetSections[key] ? "active" : ""}" data-sheet-sec="${key}">${sheetSections[key] ? "✓ " : ""}${label}</button>`
+      : "";
+
+    const blocks = [];
+    if (hasClusters && sheetSections.clusters) {
+      blocks.push(`
+        <section class="sheet-block">
+          <h3>Cụm từ khóa trọng tâm</h3>
+          ${(sub.clusters || []).map(cl => `
+            <div class="sheet-item">
+              <strong>${escapeHtml(cl.title)}</strong>
+              <ul>${cl.items.map(it => `<li>${escapeHtml(it)}</li>`).join("")}</ul>
+            </div>
+          `).join("")}
+        </section>
+      `);
+    }
+    if (hasMcq && sheetSections.mcq) {
+      blocks.push(`
+        <section class="sheet-block">
+          <h3>Bảng đáp án nhanh Trắc nghiệm (${sub.mcq.length} câu)</h3>
+          <table class="sheet-table">
+            <thead><tr><th style="width:48px;">Câu</th><th>Nội dung &amp; Mẹo nhớ</th><th style="width:36%;">Đáp án đúng</th></tr></thead>
+            <tbody>
+              ${sub.mcq.map(q => `
+                <tr>
+                  <td><strong>${escapeHtml(q.num)}</strong></td>
+                  <td>${escapeHtml(q.question)}${q.tip ? `<div class="sheet-tip">Mẹo: ${escapeHtml(q.tip)}</div>` : ""}</td>
+                  <td><strong>${letters[q.answer] || ""}.</strong> ${escapeHtml(q.options[q.answer] || "")}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </section>
+      `);
+    }
+    if (hasTf && sheetSections.tf) {
+      blocks.push(`
+        <section class="sheet-block">
+          <h3>Đúng / Sai (${sub.trueFalse.length} câu)</h3>
+          ${sub.trueFalse.map(g => `
+            <div class="sheet-item">
+              <strong>${escapeHtml(g.title)}</strong>
+              <ul>
+                ${g.items.map(it => `<li><strong>${escapeHtml(it.k)})</strong> ${escapeHtml(it.text)} — <span class="${it.ans ? "sheet-ans-ok" : "sheet-ans-err"}">${it.ans ? "ĐÚNG" : "SAI"}</span>${it.why ? ` <span class="sheet-tip">(${escapeHtml(it.why)})</span>` : ""}</li>`).join("")}
+              </ul>
+            </div>
+          `).join("")}
+        </section>
+      `);
+    }
+    if (hasEssay && sheetSections.essay) {
+      blocks.push(`
+        <section class="sheet-block">
+          <h3>Trả lời ngắn &amp; Tự luận</h3>
+          ${(sub.shortAnswers || []).filter(s => !s.missing).map(s => `
+            <div class="sheet-item">
+              <strong>Câu ${escapeHtml(s.num)}:</strong> ${escapeHtml(s.question)}
+              <div style="margin-top:3px;"><strong>→</strong> ${fmtKw(s.answerHtml)}</div>
+            </div>
+          `).join("")}
+          ${(sub.essays || []).map(e => `
+            <div class="sheet-item">
+              <strong>Câu ${escapeHtml(e.num)}${e.pts ? ` (${escapeHtml(e.pts)})` : ""}:</strong> ${escapeHtml(e.question)}
+              ${e.mnemonic ? `<div class="sheet-tip"><strong>Khung nhớ:</strong> ${escapeHtml(e.mnemonic)}</div>` : ""}
+              <ul>${(e.bullets || []).map(b => `<li>${fmtKw(b)}</li>`).join("")}</ul>
+            </div>
+          `).join("")}
+        </section>
+      `);
+    }
+    if (hasWt && sheetSections.writing) {
+      blocks.push(`
+        <section class="sheet-block">
+          <h3>Đoạn văn mẫu (Writing)</h3>
+          ${(sub.writingTopics || []).map(w => `
+            <div class="sheet-item">
+              <strong>${escapeHtml(w.title)}</strong>
+              <p style="margin:4px 0 0;">${escapeHtml(w.sampleText || "")}</p>
+            </div>
+          `).join("")}
+        </section>
+      `);
+    }
+
+    return `
+      <div class="sheet-toolbar">
+        <div class="sheet-toolbar-row">
+          <button type="button" class="btn btn-sm" id="btn-sheet-back">← Quay lại ${escapeHtml(sub.title)}</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-sheet-print">🖨️ In / Lưu PDF</button>
+        </div>
+        <div class="sheet-checks">
+          ${secToggle("clusters", "Cụm từ khóa", hasClusters)}
+          ${secToggle("mcq", "Trắc nghiệm", hasMcq)}
+          ${secToggle("tf", "Đúng/Sai", hasTf)}
+          ${secToggle("essay", "Ngắn & Tự luận", hasEssay)}
+          ${secToggle("writing", "Bài văn mẫu", hasWt)}
+        </div>
+      </div>
+      <article class="sheet-doc">
+        <div class="sheet-head">
+          <div>
+            <h2>${escapeHtml(sub.title)} — Tóm tắt ôn thi (${escapeHtml(sub.term || "Cuối kì 1")})</h2>
+            <p>Ôn tập tổng hợp lớp 8 • In sạch, nền trắng, tối ưu lưu PDF</p>
+          </div>
+          <span class="small-muted" style="color:#475569;">${escapeHtml(todayStr())}</span>
+        </div>
+        ${blocks.length ? blocks.join("") : `<p style="color:#64748b;">Chưa chọn mục nào để hiển thị.</p>`}
+      </article>
     `;
   }
 
@@ -1118,6 +1546,8 @@
         </div>
       </div>
 
+      ${renderTopicStatsCard(sub)}
+
       <div class="card">
         <h3 class="section-title" style="margin-bottom:12px;">Lộ trình học thuộc nhanh (3 bước)</h3>
         <div class="plan-timeline">
@@ -1139,6 +1569,7 @@
           <button class="btn ${st.audioTotal ? "" : "btn-primary"}" data-jump="flashcards">Bắt đầu Flashcard</button>
           ${st.mcqTotal >= 4 ? `<button class="btn" data-jump="mcq">✅ Ôn trắc nghiệm</button>` : ""}
           ${st.mcqTotal >= 4 ? `<button class="btn btn-amber" data-jump="exam">⏱ Thi thử (${getExamDefault(sub).count} câu)</button>` : ""}
+          <button type="button" class="btn" data-open-sheet="${escapeHtml(sub.id)}">🖨️ Tờ tóm tắt / In PDF</button>
         </div>
       </div>
 
@@ -1269,6 +1700,7 @@
     const bm = st.bookmarks || {};
     const list = sub.mcq || [];
     if (quizFilter === "wrong") return list.filter(q => st.wrongMcq[q.id]).map(q => q.id);
+    if (quizFilter === "unmastered") return list.filter(q => !st.mastered[q.id]).map(q => q.id);
     if (quizFilter === "bookmarked") return list.filter(q => bm[q.id]).map(q => q.id);
     if (quizFilter.startsWith("tag:")) return list.filter(q => q.subject === quizFilter.slice(4)).map(q => q.id);
     return list.map(q => q.id);
@@ -1361,8 +1793,29 @@
           </div>
         </div>
 
+        ${(() => {
+          const tfPool = getExamTfGroups(sub, cfg.tag);
+          const tfItemCnt = tfPool.reduce((s, g) => s + g.items.length, 0);
+          if (!(sub.trueFalse || []).length || tfPool.length === 0) return "";
+          return `
+            <div class="exam-group">
+              <div class="exam-group-label">
+                <span>Phần Đúng / Sai</span>
+                <span class="sub">Có ${tfPool.length} câu (${tfItemCnt} ý) — chấm chung thang điểm 10</span>
+              </div>
+              <div class="filter-strip">
+                <button type="button" class="chip-btn ${cfg.includeTf ? "chip-toggle-on" : ""}" id="btn-exam-tf">☑ Kèm Đúng/Sai (${tfPool.length} câu · ${tfItemCnt} ý): ${cfg.includeTf ? "Bật" : "Tắt"}</button>
+              </div>
+            </div>
+          `;
+        })()}
+
         <div class="exam-start-bar">
-          <button type="button" class="btn btn-primary exam-start-btn" id="btn-exam-begin">🚀 Bắt đầu thi thử (${cfg.count} câu · ${timeLabel})</button>
+          ${(() => {
+            const tfOnCnt = cfg.includeTf ? getExamTfGroups(sub, cfg.tag).length : 0;
+            const labelCnt = tfOnCnt > 0 ? `${cfg.count} TN + ${tfOnCnt} Đ/S` : `${cfg.count} câu`;
+            return `<button type="button" class="btn btn-primary exam-start-btn" id="btn-exam-begin">🚀 Bắt đầu thi thử (${labelCnt} · ${timeLabel})</button>`;
+          })()}
           <button type="button" class="btn" data-jump="mcq">Sang Ôn trắc nghiệm</button>
         </div>
 
@@ -1388,34 +1841,69 @@
   function renderExam(sub) {
     if (!examState || examState.subId !== sub.id) return renderExamSetup(sub);
     const letters = ["A", "B", "C", "D", "E"];
-    let answered = 0;
-    let right = 0;
-    let wrong = 0;
+    const items = examState.items || examState.ids.map(id => ({ type: "mcq", id }));
+    const tfGroupIds = examState.tfGroupIds || [];
+    const tfAnswers = examState.tfAnswers || {};
+    let mcqRight = 0, mcqWrong = 0, mcqAnswered = 0;
     examState.ids.forEach(id => {
       const qq = sub.mcq.find(x => x.id === id);
       const p = examState.answers[id];
       if (typeof p === "number") {
-        answered++;
-        if (p === qq.answer) right++;
-        else wrong++;
+        mcqAnswered++;
+        if (qq && p === qq.answer) mcqRight++;
+        else mcqWrong++;
       }
     });
+    let tfTotalItems = 0, tfRightItems = 0, tfWrongItems = 0, tfAnsweredItems = 0;
+    tfGroupIds.forEach(gid => {
+      const g = (sub.trueFalse || []).find(x => x.id === gid);
+      if (!g) return;
+      g.items.forEach(it => {
+        tfTotalItems++;
+        const v = tfAnswers[`${gid}_${it.k}`];
+        if (typeof v === "boolean") {
+          tfAnsweredItems++;
+          if (v === it.ans) tfRightItems++;
+          else tfWrongItems++;
+        }
+      });
+    });
+    const totalUnits = examState.ids.length + tfTotalItems;
+    const answeredUnits = mcqAnswered + tfAnsweredItems;
+    const rightUnits = mcqRight + tfRightItems;
+    const wrongUnits = mcqWrong + tfWrongItems;
 
+    let tfNumSeq = 0;
     const sidebarHtml = `
       <aside class="quiz-aside">
         <div class="nav-card">
           <div class="nav-card-head">
             <h3>Danh sách câu hỏi</h3>
-            <span>${examState.finished ? "Đã chấm điểm" : `${answered}/${examState.ids.length} đã chọn`}</span>
+            <span>${examState.finished ? "Đã chấm điểm" : `${answeredUnits}/${totalUnits} mục đã chọn`}</span>
           </div>
           <div class="question-grid custom-scroll">
-            ${examState.ids.map((id, i) => {
-              const qq = sub.mcq.find(x => x.id === id);
-              const p = examState.answers[id];
+            ${items.map((it, i) => {
+              if (it.type === "tf") {
+                tfNumSeq++;
+                const g = (sub.trueFalse || []).find(x => x.id === it.id);
+                const tot = g ? g.items.length : 0;
+                const doneCnt = g ? g.items.filter(x => typeof tfAnswers[`${g.id}_${x.k}`] === "boolean").length : 0;
+                const okCnt = g ? g.items.filter(x => tfAnswers[`${g.id}_${x.k}`] === x.ans).length : 0;
+                let cls = "q-num-btn tf-chip";
+                if (!examState.finished && i === examState.index) cls += " current";
+                else if (examState.finished) {
+                  if (doneCnt === 0) cls += "";
+                  else cls += (okCnt === tot ? " right" : (okCnt === 0 ? " wrong" : " partial"));
+                } else if (doneCnt === tot && tot > 0) cls += " picked";
+                else if (doneCnt > 0) cls += " partial";
+                return `<button type="button" class="${cls}" data-ex-jump="${i}" title="Đúng/Sai ${tfNumSeq}">ĐS${tfNumSeq}</button>`;
+              }
+              const qq = sub.mcq.find(x => x.id === it.id);
+              const p = examState.answers[it.id];
               let cls = "q-num-btn";
               if (!examState.finished && i === examState.index) cls += " current";
               else if (examState.finished) {
-                if (typeof p === "number") cls += (p === qq.answer ? " right" : " wrong");
+                if (typeof p === "number") cls += (qq && p === qq.answer ? " right" : " wrong");
               } else if (typeof p === "number") {
                 cls += " picked";
               }
@@ -1463,20 +1951,44 @@
           </div>
         `;
       }).join("");
-      const scoreNum = examState.ids.length ? (right / examState.ids.length) * 10 : 0;
+      const tfReviewRows = tfGroupIds.map((gid, gi) => {
+        const g = (sub.trueFalse || []).find(x => x.id === gid);
+        if (!g) return "";
+        return `
+          <div class="exam-review-row" style="margin-top:0.5rem;">
+            <div class="small-muted"><strong>Đúng/Sai ${gi + 1}</strong> — ${escapeHtml(g.title)}</div>
+            ${g.items.map(it => {
+              const v = tfAnswers[`${g.id}_${it.k}`];
+              const ok = v === it.ans;
+              const pickedLbl = typeof v === "boolean" ? (v ? "Đúng" : "Sai") : "Bỏ trống";
+              return `
+                <div style="margin-top:6px; padding-left:8px; border-left:3px solid ${ok ? "var(--ok-strong)" : "var(--err-strong)"};">
+                  <div style="font-size:0.86rem; color:var(--text-strong);"><strong>${escapeHtml(it.k)})</strong> ${escapeHtml(it.text)}</div>
+                  <div class="small-muted" style="color:${ok ? "var(--ok-strong)" : "var(--err-strong)"}; font-weight:600;">
+                    ${ok ? `✅ Bạn chọn ${pickedLbl} — Chính xác!` : `❌ Bạn chọn: ${pickedLbl} · Đáp án: <strong>${it.ans ? "Đúng" : "Sai"}</strong>`}
+                  </div>
+                  ${it.why ? `<div class="exam-review-tip">${escapeHtml(it.why)}</div>` : ""}
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+      }).join("");
+      const scoreNum = totalUnits ? (rightUnits / totalUnits) * 10 : 0;
       const spentSec = examState.untimed ? (examState.elapsedSec || 0) : Math.max(0, examState.totalSec - examState.secLeft);
       const timeMeta = examState.untimed
         ? `Thời gian làm: ${formatTime(spentSec)}`
         : `Hoàn thành trong ${formatTime(spentSec)} / ${formatTime(examState.totalSec)}`;
+      const splitMeta = tfTotalItems > 0 ? ` • TN: ${mcqRight}/${examState.ids.length} · Đ/S: ${tfRightItems}/${tfTotalItems} ý` : "";
       const summaryHtml = renderScoreSummary(
         scoreNum,
-        examState.ids.length,
-        right,
-        wrong,
+        totalUnits,
+        rightUnits,
+        wrongUnits,
         "Kết quả bài thi thử",
-        `${timeMeta} • Đáp án đã được chấm và mở khóa bên dưới.`,
-        `<button type="button" class="btn btn-primary" id="btn-start-exam">Thi lại (${examState.ids.length} câu mới)</button>
-         ${wrong > 0 ? `<button type="button" class="btn btn-amber" id="btn-exam-review-wrong">Ôn lại câu sai (${wrong})</button>` : ""}
+        `${timeMeta}${splitMeta}`,
+        `<button type="button" class="btn btn-primary" id="btn-start-exam">Thi lại (đề mới)</button>
+         ${mcqWrong > 0 ? `<button type="button" class="btn btn-amber" id="btn-exam-review-wrong">Ôn lại câu TN sai (${mcqWrong})</button>` : ""}
          <button type="button" class="btn" id="btn-exam-reconfig">Đổi cấu hình đề</button>`
       );
       return `
@@ -1486,6 +1998,7 @@
             <div class="card">
               <h3 class="section-title" style="margin-bottom:0.75rem;">Đáp án chi tiết từng câu</h3>
               ${reviewRows}
+              ${tfReviewRows ? `<h3 class="section-title" style="margin:1.1rem 0 0.5rem;">Phần Đúng / Sai</h3>${tfReviewRows}` : ""}
             </div>
           </section>
           ${sidebarHtml}
@@ -1493,19 +2006,66 @@
       `;
     }
 
-    const q = sub.mcq.find(x => x.id === examState.ids[examState.index]);
-    const ord = examState.optOrders[q.id] || q.options.map((_, k) => k);
-    const pickedOrig = examState.answers[q.id];
-    const isLast = examState.index === examState.ids.length - 1;
-    const topicLabel = q.topic || (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Thi thử";
+    const curItem = items[examState.index] || items[0];
+    const isLast = examState.index === items.length - 1;
     const clockText = examState.untimed ? `⏱ ${formatTime(examState.elapsedSec || 0)}` : `⏱ ${formatTime(Math.max(0, examState.secLeft))}`;
+    let cardBody = "";
+    if (curItem.type === "tf") {
+      const g = (sub.trueFalse || []).find(x => x.id === curItem.id);
+      const tfPos = tfGroupIds.indexOf(curItem.id) + 1;
+      const topicLabel = (sub.tags && sub.tags[g.subject] && sub.tags[g.subject].label) || "Đúng / Sai";
+      cardBody = `
+        <div class="q-card-head">
+          <span class="q-badge">Đúng/Sai ${tfPos} / ${tfGroupIds.length} (Đề cương: Câu ${escapeHtml(g.num)})</span>
+          <span class="q-topic">${escapeHtml(topicLabel)}</span>
+        </div>
+        <h2 class="q-stem">${escapeHtml(g.title)}</h2>
+        ${g.quote ? `<div class="passage-text" style="margin-top:0.35rem; border:1px solid var(--border); background:var(--surface-2); border-radius:0.7rem; padding:0.65rem 0.8rem;">${escapeHtml(g.quote)}</div>` : ""}
+        <div class="exam-tf-list">
+          ${g.items.map(it => {
+            const key = `${g.id}_${it.k}`;
+            const val = tfAnswers[key];
+            return `
+              <div class="exam-tf-item">
+                <div class="exam-tf-text"><strong>${escapeHtml(it.k)})</strong> ${escapeHtml(it.text)}</div>
+                <div class="exam-tf-btns">
+                  <button type="button" class="exam-tf-btn ${val === true ? "selected" : ""}" data-ex-tf-key="${escapeHtml(key)}" data-ex-tf-val="true">Đúng</button>
+                  <button type="button" class="exam-tf-btn ${val === false ? "selected" : ""}" data-ex-tf-key="${escapeHtml(key)}" data-ex-tf-val="false">Sai</button>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    } else {
+      const q = sub.mcq.find(x => x.id === curItem.id);
+      const ord = examState.optOrders[q.id] || q.options.map((_, k) => k);
+      const pickedOrig = examState.answers[q.id];
+      const topicLabel = q.topic || (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Thi thử";
+      cardBody = `
+        <div class="q-card-head">
+          <span class="q-badge">Câu ${examState.index + 1} / ${examState.ids.length}${examState.shuffled ? " · Đã đảo" : ` (Đề cương: Câu ${escapeHtml(q.num)})`}</span>
+          <span class="q-topic">${escapeHtml(topicLabel)}</span>
+        </div>
+        ${q.passage ? `<details class="passage-box"><summary>📖 Xem đoạn văn / bài đọc</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
+        <h2 class="q-stem">${escapeHtml(q.question)}</h2>
+        <div class="opt-list">
+          ${ord.map((origIdx, dispIdx) => `
+            <button type="button" class="opt-btn ${pickedOrig === origIdx ? "selected" : ""}" data-exam-opt="${dispIdx}">
+              <span class="opt-letter">${letters[dispIdx]}</span>
+              <span class="opt-text">${escapeHtml(q.options[origIdx])}</span>
+            </button>
+          `).join("")}
+        </div>
+      `;
+    }
     return `
       <div class="quiz-layout">
         <section class="quiz-main">
           <div class="stats-bar">
             <div class="stats-inline">
-              <div><span class="lbl">Đã chọn:</span><span class="val">${answered}/${examState.ids.length}</span></div>
-              <div><span class="lbl">Chưa làm:</span><span class="val">${examState.ids.length - answered}</span></div>
+              <div><span class="lbl">Đã chọn:</span><span class="val">${answeredUnits}/${totalUnits}</span></div>
+              <div><span class="lbl">Chưa làm:</span><span class="val">${totalUnits - answeredUnits}</span></div>
             </div>
             <div class="stats-bar-actions">
               <span class="timer-pill ${!examState.untimed && examState.secLeft <= 60 ? "danger" : ""}" id="exam-timer">${clockText}</span>
@@ -1514,20 +2074,7 @@
           </div>
 
           <div class="card">
-            <div class="q-card-head">
-              <span class="q-badge">Câu ${examState.index + 1} / ${examState.ids.length}${examState.shuffled ? " · Đã đảo" : ` (Đề cương: Câu ${escapeHtml(q.num)})`}</span>
-              <span class="q-topic">${escapeHtml(topicLabel)}</span>
-            </div>
-            ${q.passage ? `<details class="passage-box"><summary>📖 Xem đoạn văn / bài đọc</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
-            <h2 class="q-stem">${escapeHtml(q.question)}</h2>
-            <div class="opt-list">
-              ${ord.map((origIdx, dispIdx) => `
-                <button type="button" class="opt-btn ${pickedOrig === origIdx ? "selected" : ""}" data-exam-opt="${dispIdx}">
-                  <span class="opt-letter">${letters[dispIdx]}</span>
-                  <span class="opt-text">${escapeHtml(q.options[origIdx])}</span>
-                </button>
-              `).join("")}
-            </div>
+            ${cardBody}
             <div class="q-nav">
               <button type="button" class="btn" id="btn-ex-prev" ${examState.index <= 0 ? "disabled" : ""}>← Câu trước</button>
               ${isLast
@@ -1550,10 +2097,12 @@
 
     const bm = st.bookmarks || {};
     const wrongCount = (sub.mcq || []).filter(q => st.wrongMcq[q.id]).length;
+    const unmasteredCount = (sub.mcq || []).filter(q => !st.mastered[q.id]).length;
     const bmCount = (sub.mcq || []).filter(q => bm[q.id]).length;
     const tagEntries = Object.entries(sub.tags || {});
     const filterList = [
       ["all", `Tất cả (${(sub.mcq || []).length})`],
+      ["unmastered", `Chưa thuộc (${unmasteredCount})`],
       ["wrong", `Câu sai (${wrongCount})`],
       ["bookmarked", `⭐ Đã lưu (${bmCount})`],
       ...tagEntries.map(([k, v]) => [`tag:${k}`, v.label])
@@ -1569,8 +2118,8 @@
         </div>
         <div class="summary-card">
           <div class="summary-emoji">${quizFilter === "bookmarked" ? "⭐" : "🎉"}</div>
-          <h2>${quizFilter === "bookmarked" ? "Chưa có câu hỏi nào được lưu!" : "Không còn câu nào làm sai!"}</h2>
-          <p class="sum-sub">${quizFilter === "bookmarked" ? "Bấm nút ☆ Lưu ở góc câu hỏi khó để gom riêng ra ôn nhanh trước giờ thi." : "Bạn đã xử lý xong toàn bộ câu sai của môn này."}</p>
+          <h2>${quizFilter === "bookmarked" ? "Chưa có câu hỏi nào được lưu!" : (quizFilter === "unmastered" ? "Bạn đã thuộc sạch toàn bộ câu trắc nghiệm!" : "Không còn câu nào làm sai!")}</h2>
+          <p class="sum-sub">${quizFilter === "bookmarked" ? "Bấm nút ☆ Lưu ở góc câu hỏi khó để gom riêng ra ôn nhanh trước giờ thi." : (quizFilter === "unmastered" ? "Xuất sắc! Chuyển sang Thi thử để chốt điểm hoặc xem lại toàn bộ." : "Bạn đã xử lý xong toàn bộ câu sai của môn này.")}</p>
           <div class="sum-actions" style="margin-top:1.25rem;">
             <button type="button" class="btn btn-primary" data-qz-filter="all">Làm lại tất cả</button>
           </div>
@@ -1696,8 +2245,9 @@
           <div class="card">
             <div class="q-card-head">
               <span class="q-badge">Câu ${quizIndex + 1} / ${quizOrder.length} (Đề cương: Câu ${escapeHtml(q.num)})</span>
-              <span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <span class="q-topic">${escapeHtml(topicLabel)}</span>
+                <button type="button" class="master-pill ${st.mastered[q.id] ? "on" : ""}" data-toggle-master-mcq="${escapeHtml(q.id)}">${st.mastered[q.id] ? "✓ Đã thuộc" : "○ Thuộc"}</button>
                 <button type="button" class="star-btn ${bm[q.id] ? "on" : ""}" data-toggle-star="${escapeHtml(q.id)}">${bm[q.id] ? "⭐ Đã lưu" : "☆ Lưu"}</button>
               </span>
             </div>
@@ -2034,6 +2584,10 @@
 
     const esHtml = essayList.map(es => {
       const done = !!st.mastered[es.id];
+      const kws = extractEssayKeywords(es);
+      const ew = getEwState(es.id);
+      const hideAns = ew.open && !ew.checked && !ew.peek;
+      const grade = ew.checked ? gradeEssayDraft(es, ew.draft) : null;
       return `
         <div class="card essay-card ${done ? "mastered" : ""}">
           <div class="sa-head">
@@ -2045,10 +2599,35 @@
           </div>
           <p class="sa-q" style="margin-top:6px;">${escapeHtml(es.question)}</p>
           ${es.blurNote ? `<div class="small-muted" style="margin-top:3px;">(Khôi phục từ ảnh mờ — nên đối chiếu đề giấy)</div>` : ""}
-          ${es.mnemonic ? `<div class="mnemonic-box"><strong>💡 Khung nhớ nhanh:</strong> ${escapeHtml(es.mnemonic)}</div>` : ""}
-          <ul class="essay-list">${(es.bullets || []).map(b => `<li>${renderClozeHtml(b)}</li>`).join("")}</ul>
+          ${hideAns ? `<div class="small-muted" style="margin:6px 0; font-style:italic;">🔒 Đang ẩn đáp án để bạn tự nhớ &amp; gõ lại ý chính bên dưới.</div>` : `
+            ${es.mnemonic ? `<div class="mnemonic-box"><strong>💡 Khung nhớ nhanh:</strong> ${escapeHtml(es.mnemonic)}</div>` : ""}
+            <ul class="essay-list">${(es.bullets || []).map(b => `<li>${renderClozeHtml(b)}</li>`).join("")}</ul>
+          `}
+          ${ew.open ? `
+            <div class="ew-box">
+              <textarea class="ew-textarea" data-ew-draft="${escapeHtml(es.id)}" placeholder="Tự gõ lại các ý chính / công thức từ trí nhớ rồi bấm Chấm từ khóa..."></textarea>
+              <div class="ew-actions">
+                <button type="button" class="btn btn-sm btn-primary" data-ew-check="${escapeHtml(es.id)}">✓ Chấm từ khóa (${kws.length} ý)</button>
+                <button type="button" class="btn btn-sm" data-ew-peek="${escapeHtml(es.id)}">${ew.peek ? "Ẩn đáp án" : "👁 Xem đáp án"}</button>
+                <button type="button" class="btn btn-sm" data-ew-clear="${escapeHtml(es.id)}">Xóa</button>
+                <button type="button" class="btn btn-sm" data-ew-toggle="${escapeHtml(es.id)}">Đóng</button>
+              </div>
+              ${grade ? `
+                <div class="ew-result">
+                  <div class="ew-score-row">
+                    <span>Kết quả: ${grade.matched}/${grade.total} ý chính (${grade.pct}%)</span>
+                    <span class="badge ${grade.pct >= 80 ? "badge-ok" : "badge-warn"}">${grade.pct >= 80 ? "Rất chắc!" : "Bổ sung ý đỏ"}</span>
+                  </div>
+                  <div class="ew-chips">
+                    ${grade.results.map(r => `<span class="ew-chip ${r.ok ? "ok" : "miss"}">${r.ok ? "✅" : "❌"} ${escapeHtml(r.kw)}</span>`).join("")}
+                  </div>
+                </div>
+              ` : ""}
+            </div>
+          ` : ""}
           <div class="essay-actions">
             <button class="btn btn-sm ${done ? "btn-ok" : "btn-primary"}" data-toggle-master="${escapeHtml(es.id)}">${done ? "✓ Đã thuộc" : "Đánh dấu đã thuộc"}</button>
+            ${kws.length > 0 ? `<button type="button" class="btn btn-sm" data-ew-toggle="${escapeHtml(es.id)}">${ew.open ? "Ẩn khung tự viết" : "✍️ Tự viết & chấm ý"}</button>` : ""}
           </div>
         </div>
       `;
@@ -2162,6 +2741,7 @@
       return;
     }
     if (activeTab === "overview") content.innerHTML = renderOverview(sub);
+    else if (activeTab === "sheet") content.innerHTML = renderCheatSheet(sub);
     else if (activeTab === "audio") content.innerHTML = renderAudioTopics(sub);
     else if (activeTab === "flashcards") content.innerHTML = renderFlashcards(sub);
     else if (activeTab === "mcq") content.innerHTML = renderMcq(sub);
@@ -2172,6 +2752,10 @@
       (sub.writingTopics || []).forEach(w => {
         const ta = content.querySelector(`[data-wt-draft="${w.id}"]`);
         if (ta) ta.value = getWtState(w.id).draft || "";
+      });
+      (sub.essays || []).forEach(es => {
+        const ta = content.querySelector(`[data-ew-draft="${es.id}"]`);
+        if (ta) ta.value = getEwState(es.id).draft || "";
       });
     }
     animateViewChange(content, `${sub.id}:${activeTab}`);
@@ -2189,16 +2773,25 @@
     const ids = pickedQs.map(q => q.id);
     const optOrders = {};
     pickedQs.forEach(q => { optOrders[q.id] = buildOptOrder(q, cfg.shuffle); });
+    const tfPool = cfg.includeTf ? getExamTfGroups(sub, cfg.tag) : [];
+    const tfGroupIds = (cfg.shuffle ? shuffle(tfPool) : tfPool).map(g => g.id);
+    const items = [
+      ...ids.map(id => ({ type: "mcq", id })),
+      ...tfGroupIds.map(id => ({ type: "tf", id }))
+    ];
     const untimed = cfg.minutes === 0;
     const totalSec = untimed ? 0 : cfg.minutes * 60;
     activeTab = "exam";
     examState = {
       subId: sub.id,
       ids,
+      tfGroupIds,
+      items,
       optOrders,
       shuffled: !!cfg.shuffle,
       index: 0,
       answers: {},
+      tfAnswers: {},
       untimed,
       totalSec,
       secLeft: totalSec,
@@ -2224,10 +2817,19 @@
 
   function askSubmitExam() {
     if (!examState || examState.finished) return;
-    const unanswered = examState.ids.filter(id => typeof examState.answers[id] !== "number").length;
+    const sub = getCurrentSubject();
+    let unanswered = examState.ids.filter(id => typeof examState.answers[id] !== "number").length;
+    if (sub && examState.tfGroupIds && examState.tfGroupIds.length) {
+      const tfa = examState.tfAnswers || {};
+      examState.tfGroupIds.forEach(gid => {
+        const g = (sub.trueFalse || []).find(x => x.id === gid);
+        if (!g) return;
+        g.items.forEach(it => { if (typeof tfa[`${gid}_${it.k}`] !== "boolean") unanswered++; });
+      });
+    }
     if (unanswered === 0) { submitExam(); return; }
     openModal("Nộp bài thi thử?", `
-      <p style="margin:0; font-size:0.9rem; color:var(--text-muted);">Bạn còn <strong>${unanswered} câu chưa chọn đáp án</strong>. Nộp bài ngay bây giờ hay quay lại làm tiếp?</p>
+      <p style="margin:0; font-size:0.9rem; color:var(--text-muted);">Bạn còn <strong>${unanswered} mục chưa chọn đáp án</strong>. Nộp bài ngay bây giờ hay quay lại làm tiếp?</p>
       <div class="modal-actions">
         <button type="button" class="btn" id="btn-modal-keep-exam">Làm tiếp</button>
         <button type="button" class="btn btn-emerald" id="btn-modal-submit-exam">Nộp bài ngay</button>
@@ -2247,10 +2849,13 @@
     examState.finished = true;
     const st = getSubState(sub.id);
     let examRight = 0;
+    let totalUnits = examState.ids.length;
+    let answeredUnits = 0;
     for (const id of examState.ids) {
       const q = sub.mcq.find(x => x.id === id);
       const picked = examState.answers[id];
       if (!q) continue;
+      if (typeof picked === "number") answeredUnits++;
       if (picked === q.answer) {
         examRight++;
         delete st.wrongMcq[id];
@@ -2262,13 +2867,32 @@
         queueWrongReminder(sub, id, `Câu ${q.num}`, q.question, q.cue || q.options[q.answer]);
       }
     }
-    const examScore = examState.ids.length ? (examRight / examState.ids.length) * 10 : 0;
+    const tfa = examState.tfAnswers || {};
+    (examState.tfGroupIds || []).forEach(gid => {
+      const g = (sub.trueFalse || []).find(x => x.id === gid);
+      if (!g) return;
+      g.items.forEach(it => {
+        totalUnits++;
+        const k = `${g.id}_${it.k}`;
+        const v = tfa[k];
+        if (typeof v === "boolean") answeredUnits++;
+        if (v === it.ans) {
+          examRight++;
+          clearReminder(sub.id, k);
+        } else {
+          const cue = `${it.ans ? "Đúng" : "Sai"}${it.why ? " — " + it.why.replace(/^(Đúng|Sai)\s*[—–-]?\s*/i, "") : ""}`;
+          queueWrongReminder(sub, k, `Câu ${g.num}${it.k}`, it.text, cue);
+        }
+      });
+    });
+    const examScore = totalUnits ? (examRight / totalUnits) * 10 : 0;
     const spentSec = examState.untimed ? (examState.elapsedSec || 0) : Math.max(0, examState.totalSec - examState.secLeft);
-    st.lastExam = { score: examScore, right: examRight, total: examState.ids.length, spentSec, ts: Date.now() };
+    st.lastExam = { score: examScore, right: examRight, total: totalUnits, spentSec, ts: Date.now() };
     if (!Array.isArray(st.examHistory)) st.examHistory = [];
     st.examHistory.unshift(st.lastExam);
     st.examHistory = st.examHistory.slice(0, 5);
     saveState(true);
+    bumpDailyGoal(Math.max(1, answeredUnits));
     render();
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (examScore >= 8) launchConfetti();
@@ -2371,6 +2995,13 @@
   });
 
   document.getElementById("app-content").addEventListener("input", e => {
+    if (e.target.dataset && e.target.dataset.ewDraft) {
+      const eid = e.target.dataset.ewDraft;
+      const ew = getEwState(eid);
+      ew.draft = e.target.value;
+      ew.checked = false;
+      return;
+    }
     if (e.target.dataset && e.target.dataset.wtDraft) {
       const wid = e.target.dataset.wtDraft;
       const ws = getWtState(wid);
@@ -2398,7 +3029,9 @@
         const btn = document.getElementById("btn-exam-begin");
         if (btn) {
           const timeLabel = cfg.minutes === 0 ? "Không giới hạn giờ" : `${cfg.minutes} phút`;
-          btn.textContent = `🚀 Bắt đầu thi thử (${cfg.count} câu · ${timeLabel})`;
+          const tfOnCnt = cfg.includeTf ? getExamTfGroups(sub, cfg.tag).length : 0;
+          const labelCnt = tfOnCnt > 0 ? `${cfg.count} TN + ${tfOnCnt} Đ/S` : `${cfg.count} câu`;
+          btn.textContent = `🚀 Bắt đầu thi thử (${labelCnt} · ${timeLabel})`;
         }
       }
       return;
@@ -2429,6 +3062,7 @@
     const sub = getCurrentSubject();
 
     // Home & All-Wrong actions
+    if (t.closest("#btn-open-goals") || t.closest("#btn-open-goals-cfg")) { openGoalModal(); return; }
     if (t.id === "btn-clear-search") { searchQuery = ""; render(); return; }
     if (t.closest("[data-go-home-btn]")) { navigate(null); return; }
     if (t.closest("[data-open-all-wrong]")) {
@@ -2458,6 +3092,7 @@
           targetSt.wrongMcq[q.id] = true;
         }
         saveState(true);
+        bumpDailyGoal(1);
         render();
         return;
       }
@@ -2491,7 +3126,36 @@
     if (!sub) return;
     const st = getSubState(sub.id);
 
-    // Bookmark toggle (MCQ & Flashcards)
+    // Bookmark toggle (MCQ & Flashcards) + Manual MCQ mastered toggle
+    const openSheetBtn = t.closest("[data-open-sheet]");
+    if (openSheetBtn) { navigate(openSheetBtn.dataset.openSheet, "sheet"); return; }
+    if (t.id === "btn-sheet-back") { navigate(sub.id, "overview"); return; }
+    if (t.id === "btn-sheet-print") {
+      try { window.print(); } catch (_) { showToast("Dùng menu trình duyệt → In / Lưu PDF nhé!"); }
+      return;
+    }
+    const sheetSecBtn = t.closest("[data-sheet-sec]");
+    if (sheetSecBtn) {
+      const k = sheetSecBtn.dataset.sheetSec;
+      sheetSections[k] = !sheetSections[k];
+      render();
+      return;
+    }
+    const weakTopicBtn = t.closest("[data-weak-topic]");
+    if (weakTopicBtn) {
+      pendingQuizPreset = { subId: sub.id, filter: `tag:${weakTopicBtn.dataset.weakTopic}` };
+      navigate(sub.id, "mcq");
+      return;
+    }
+    const masterMcqBtn = t.closest("[data-toggle-master-mcq]");
+    if (masterMcqBtn) {
+      const mid = masterMcqBtn.dataset.toggleMasterMcq;
+      if (st.mastered[mid]) { delete st.mastered[mid]; showToast("Đã bỏ đánh dấu đã thuộc"); }
+      else { st.mastered[mid] = true; clearReminder(sub.id, mid); showToast("Đã đánh dấu thuộc ✓"); }
+      saveState(true);
+      render();
+      return;
+    }
     const starBtn = t.closest("[data-toggle-star]");
     if (starBtn) {
       const bid = starBtn.dataset.toggleStar;
@@ -2524,6 +3188,7 @@
       const ws = getWtState(wid);
       if (!String(ws.draft || "").trim()) { showToast("Bạn hãy gõ bài viết trước khi kiểm tra!"); return; }
       ws.checked = true;
+      bumpDailyGoal(1);
       render();
       const topic = (sub.writingTopics || []).find(x => x.id === wid);
       if (topic && wtDiffTokens(topic.sampleText, ws.draft).pct >= 85) launchConfetti();
@@ -2603,6 +3268,13 @@
       showToast(cfg.shuffle ? "Đã bật đảo câu hỏi & đáp án!" : "Giữ nguyên thứ tự gốc");
       return;
     }
+    if (t.id === "btn-exam-tf") {
+      const cfg = getExamConfig(sub);
+      cfg.includeTf = !cfg.includeTf;
+      render();
+      showToast(cfg.includeTf ? "Đã kèm phần Đúng/Sai vào bài thi!" : "Chỉ thi phần trắc nghiệm A–D");
+      return;
+    }
 
     // Live Exam controls (no answer reveal until submit)
     if (examState && examState.subId === sub.id) {
@@ -2614,15 +3286,24 @@
       }
       const exOpt = t.closest("[data-exam-opt]");
       if (exOpt && !examState.finished) {
-        const qid = examState.ids[examState.index];
+        const curIt = (examState.items || [])[examState.index];
+        const qid = curIt ? curIt.id : examState.ids[examState.index];
         const ord = examState.optOrders[qid];
         const dispIdx = Number(exOpt.dataset.examOpt);
         examState.answers[qid] = ord ? ord[dispIdx] : dispIdx;
         render();
         return;
       }
+      const exTf = t.closest("[data-ex-tf-key]");
+      if (exTf && !examState.finished) {
+        if (!examState.tfAnswers) examState.tfAnswers = {};
+        examState.tfAnswers[exTf.dataset.exTfKey] = exTf.dataset.exTfVal === "true";
+        render();
+        return;
+      }
       if (t.id === "btn-ex-prev" && examState.index > 0) { examState.index--; render(); return; }
-      if (t.id === "btn-ex-next" && examState.index < examState.ids.length - 1) { examState.index++; render(); return; }
+      const totalItems = examState.items ? examState.items.length : examState.ids.length;
+      if (t.id === "btn-ex-next" && examState.index < totalItems - 1) { examState.index++; render(); return; }
       if (t.id === "btn-ex-submit" || t.id === "btn-ex-submit-now") { askSubmitExam(); return; }
       return;
     }
@@ -2680,6 +3361,7 @@
       }
       fcFlipped = false;
       showToast("Đã đánh dấu thuộc ✓");
+      bumpDailyGoal(1);
       render();
       recordStudyAction(fcOrder[fcIndex] || "");
       return;
@@ -2699,6 +3381,7 @@
       }
       fcFlipped = false;
       showToast("Sẽ lặp lại thẻ này sau 2 lượt");
+      bumpDailyGoal(1);
       render();
       recordStudyAction(id);
       return;
@@ -2786,6 +3469,7 @@
         queueWrongReminder(sub, q.id, `Câu ${q.num}`, q.question, q.cue || q.options[q.answer]);
       }
       saveState(true);
+      bumpDailyGoal(1);
       render();
       recordStudyAction(q.id);
       return;
@@ -2812,6 +3496,7 @@
         }
       }
       saveState(true);
+      bumpDailyGoal(1);
       render();
       recordStudyAction(tfKey);
       return;
@@ -2839,7 +3524,41 @@
       return;
     }
 
-    // Short & Essay cloze
+    // Short & Essay cloze + self-write keyword grader
+    const ewToggleBtn = t.closest("[data-ew-toggle]");
+    if (ewToggleBtn) {
+      const ew = getEwState(ewToggleBtn.dataset.ewToggle);
+      ew.open = !ew.open;
+      render();
+      return;
+    }
+    const ewPeekBtn = t.closest("[data-ew-peek]");
+    if (ewPeekBtn) {
+      const ew = getEwState(ewPeekBtn.dataset.ewPeek);
+      ew.peek = !ew.peek;
+      render();
+      return;
+    }
+    const ewClearBtn = t.closest("[data-ew-clear]");
+    if (ewClearBtn) {
+      const ew = getEwState(ewClearBtn.dataset.ewClear);
+      ew.draft = "";
+      ew.checked = false;
+      render();
+      return;
+    }
+    const ewCheckBtn = t.closest("[data-ew-check]");
+    if (ewCheckBtn) {
+      const eid = ewCheckBtn.dataset.ewCheck;
+      const ew = getEwState(eid);
+      if (!String(ew.draft || "").trim()) { showToast("Bạn hãy gõ ý trả lời trước khi chấm!"); return; }
+      ew.checked = true;
+      bumpDailyGoal(1);
+      render();
+      const es = (sub.essays || []).find(x => x.id === eid);
+      if (es && gradeEssayDraft(es, ew.draft).pct >= 85) launchConfetti();
+      return;
+    }
     if (t.id === "btn-toggle-cloze") {
       clozeHidden = !clozeHidden;
       document.querySelectorAll(".cloze").forEach(el => el.classList.toggle("revealed", !clozeHidden));

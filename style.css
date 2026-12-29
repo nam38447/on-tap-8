@@ -3427,3 +3427,447 @@ body {
   font-size: 0.68rem;
   color: var(--text-muted);
 }
+
+/* ==================== GOALS & EXAM COUNTDOWN ==================== */
+.goal-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  padding: 0.9rem 1rem;
+  margin-bottom: 1rem;
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.85rem;
+}
+@media (min-width: 680px) {
+  .goal-card { grid-template-columns: 1fr 1.2fr; align-items: center; }
+}
+.goal-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.goal-cd-badge {
+  flex-shrink: 0;
+  min-width: 62px;
+  height: 54px;
+  border-radius: 0.85rem;
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.14), rgba(14, 165, 233, 0.14));
+  border: 1px solid rgba(79, 70, 229, 0.25);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+  padding: 0 8px;
+}
+.goal-cd-badge strong {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--indigo-600);
+}
+:root[data-theme="dark"] .goal-cd-badge strong { color: #a5b4fc; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .goal-cd-badge strong { color: #a5b4fc; }
+}
+.goal-cd-badge span {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.goal-cd-badge.urgent {
+  background: var(--err-bg);
+  border-color: var(--err-border);
+}
+.goal-cd-badge.urgent strong { color: var(--err-fg); }
+.goal-title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+.goal-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.goal-right {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+.goal-right-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.goal-bar-track {
+  height: 9px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.goal-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6366f1, #0ea5e9);
+  transition: width 0.35s ease;
+}
+.goal-bar-fill.done {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+.goal-date-input {
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  border-radius: 0.65rem;
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 0.92rem;
+}
+.goal-offline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  border: 1px solid var(--ok-border);
+}
+
+/* ==================== WEAK TOPIC ANALYSIS ==================== */
+.topic-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.topic-row {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 0.8rem;
+  padding: 0.65rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.topic-row.weak {
+  border-color: var(--err-border);
+  background: var(--err-bg);
+}
+.topic-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.topic-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.topic-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.topic-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ok-strong);
+  transition: width 0.35s ease;
+}
+.topic-bar-fill.mid { background: var(--amber-fg); }
+.topic-bar-fill.low { background: var(--err-strong); }
+
+/* ==================== MCQ MANUAL MASTER TOGGLE ==================== */
+.master-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.master-pill:hover { border-color: var(--ok-border); color: var(--ok-fg); }
+.master-pill.on {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-fg);
+}
+
+/* ==================== LIVE EXAM TRUE/FALSE ==================== */
+.q-num-btn.tf-chip {
+  font-size: 0.68rem;
+  letter-spacing: -0.02em;
+}
+.q-num-btn.partial {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber-fg);
+}
+.exam-tf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+.exam-tf-item {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 0.85rem;
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.exam-tf-text {
+  font-size: 0.92rem;
+  color: var(--text-strong);
+  line-height: 1.5;
+}
+.exam-tf-btns {
+  display: flex;
+  gap: 0.5rem;
+}
+.exam-tf-btn {
+  flex: 1;
+  padding: 0.5rem 0.7rem;
+  border-radius: 0.65rem;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.exam-tf-btn:hover { border-color: var(--indigo-300); }
+.exam-tf-btn.selected {
+  background: var(--indigo-50);
+  border-color: var(--indigo-500);
+  color: var(--indigo-700);
+}
+:root[data-theme="dark"] .exam-tf-btn.selected { color: #c7d2fe; background: rgba(99, 102, 241, 0.24); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .exam-tf-btn.selected { color: #c7d2fe; background: rgba(99, 102, 241, 0.24); }
+}
+
+/* ==================== ESSAY SELF-WRITE KEYWORD GRADER ==================== */
+.ew-box {
+  margin-top: 0.75rem;
+  border: 1px dashed var(--cur-accent, var(--indigo-400));
+  background: var(--surface-2);
+  border-radius: 0.85rem;
+  padding: 0.8rem;
+}
+.ew-textarea {
+  width: 100%;
+  min-height: 104px;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.65rem;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+.ew-textarea:focus {
+  outline: none;
+  border-color: var(--cur-accent, var(--indigo-500));
+}
+.ew-actions {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-top: 0.55rem;
+  align-items: center;
+}
+.ew-result {
+  margin-top: 0.65rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+.ew-score-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.45rem;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.ew-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.ew-chip {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.ew-chip.ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
+.ew-chip.miss { background: var(--err-bg); color: var(--err-fg); border-color: var(--err-border); }
+
+/* ==================== CLEAN CHEAT SHEET / PRINT PDF ==================== */
+.sheet-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  padding: 0.85rem 1rem;
+  margin-bottom: 1rem;
+  box-shadow: var(--shadow-sm);
+}
+.sheet-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.sheet-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.sheet-doc {
+  background: #ffffff;
+  color: #111827;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.9rem;
+  padding: 1.25rem 1.35rem;
+  box-shadow: var(--shadow-sm);
+  line-height: 1.5;
+  font-size: 0.88rem;
+}
+.sheet-head {
+  border-bottom: 2px solid #1e293b;
+  padding-bottom: 0.65rem;
+  margin-bottom: 0.95rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.sheet-head h2 {
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+.sheet-head p {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: #475569;
+}
+.sheet-block {
+  margin-bottom: 1.05rem;
+}
+.sheet-block h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #1e293b;
+  border-left: 4px solid #4338ca;
+  padding-left: 0.5rem;
+}
+.sheet-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 0.45rem;
+  padding: 0.45rem 0.65rem;
+  margin-bottom: 0.4rem;
+  background: #f8fafc;
+  break-inside: avoid;
+}
+.sheet-item ul { margin: 0.25rem 0 0 1.1rem; padding: 0; }
+.sheet-item li { margin-bottom: 2px; }
+.sheet-kw { font-weight: 700; text-decoration: underline; text-decoration-color: #6366f1; }
+.sheet-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+.sheet-table th, .sheet-table td {
+  border: 1px solid #cbd5e1;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+.sheet-table th { background: #eef2ff; color: #1e293b; font-weight: 700; }
+.sheet-table tr { break-inside: avoid; }
+.sheet-ans-ok { color: #047857; font-weight: 700; }
+.sheet-ans-err { color: #b91c1c; font-weight: 700; }
+.sheet-tip { font-size: 0.76rem; color: #475569; margin-top: 2px; }
+
+@media print {
+  @page { margin: 12mm; }
+  html, body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .app-header,
+  .app-footer,
+  .bottom-nav,
+  .music-fab,
+  .music-drawer,
+  .reminder-banner,
+  .confetti-layer,
+  .toast,
+  .modal-backdrop,
+  .sheet-toolbar {
+    display: none !important;
+  }
+  .app-main {
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .sheet-doc {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    font-size: 10.5pt !important;
+  }
+  .sheet-item {
+    background: #ffffff !important;
+    border-color: #94a3b8 !important;
+  }
+  .sheet-block h3 {
+    border-left-color: #000000 !important;
+    break-after: avoid;
+  }
+  .sheet-table th { background: #f1f5f9 !important; }
+}
