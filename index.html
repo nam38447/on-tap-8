@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=11" />
+  <link rel="stylesheet" href="style.css?v=12" />
   <script>
     window.MathJax = {
       tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] },
@@ -59,6 +59,20 @@
   <div id="reminder-banner" class="reminder-banner hidden" role="status" aria-live="polite"></div>
   <div id="confetti-layer" class="confetti-layer" aria-hidden="true"></div>
   <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Điều hướng nhanh"></nav>
+
+  <!-- Trình phát nhạc nền học tập (cố định, không ngắt khi đổi môn/tab) -->
+  <button type="button" id="music-fab" class="music-fab" aria-label="Mở nhạc nền học tập" aria-expanded="false" title="Nhạc nền học tập">
+    <svg class="mfab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M9 18V5l12-2v13"></path>
+      <circle cx="6" cy="18" r="3"></circle>
+      <circle cx="18" cy="16" r="3"></circle>
+    </svg>
+    <span class="mfab-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+  </button>
+  <aside id="music-drawer" class="music-drawer hidden" aria-label="Nhạc nền học tập"></aside>
+  <audio id="bg-audio" preload="none"></audio>
+  <input type="file" id="bg-file-input" accept="audio/*" multiple class="hidden" />
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Danh sách môn học (thêm môn mới chỉ cần thêm 1 dòng <script> ở dưới) -->
@@ -70,7 +84,8 @@
   <script src="subjects/cong-nghe-8.js?v=7"></script>
   <script src="subjects/tin-hoc-8.js?v=8"></script>
   <script src="subjects/gdcd-8.js?v=11"></script>
+  <script src="music/tracks.js?v=1"></script>
 
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>

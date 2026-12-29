@@ -2364,8 +2364,371 @@
     if (mq.addEventListener) mq.addEventListener("change", onMq);
   }
 
+  // ==================== STUDY MUSIC MINI-PLAYER ====================
+  const bgTracks = (window.STUDY_MUSIC || []).map(t => ({ ...t }));
+  const bgLocalUrls = {};
+  let bgOpen = false;
+  let bgIndex = 0;
+  let bgLoop = true;
+  let bgVol = 0.75;
+  let bgPlaying = false;
+  let ambMode = "off"; // "off" | "rain" | "white" | "wave"
+  let ambVol = 0.45;
+  let ambCtx = null;
+  let ambGain = null;
+  let ambNodes = [];
+
+  function fmtSec(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return "0:00";
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  function getTrackSrc(track) {
+    if (!track) return "";
+    return bgLocalUrls[track.id] || track.src || "";
+  }
+
+  function syncMusicFab() {
+    const fab = document.getElementById("music-fab");
+    if (!fab) return;
+    const active = bgPlaying || ambMode !== "off";
+    fab.classList.toggle("playing", active);
+    fab.setAttribute("aria-expanded", String(bgOpen));
+  }
+
+  function stopAmbient() {
+    ambNodes.forEach(n => {
+      try { if (n.stop) n.stop(); } catch (_) {}
+      try { if (n.disconnect) n.disconnect(); } catch (_) {}
+    });
+    ambNodes = [];
+    if (ambGain) {
+      try { ambGain.disconnect(); } catch (_) {}
+      ambGain = null;
+    }
+    ambMode = "off";
+    syncMusicFab();
+  }
+
+  function startAmbient(mode) {
+    if (mode === "off" || mode === ambMode) {
+      stopAmbient();
+      renderMusicDrawer();
+      return;
+    }
+    stopAmbient();
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+      showToast("Trình duyệt không hỗ trợ tạo âm thanh offline");
+      renderMusicDrawer();
+      return;
+    }
+    try {
+      if (!ambCtx) ambCtx = new AudioCtx();
+      if (ambCtx.state === "suspended") ambCtx.resume().catch(() => {});
+
+      const bufferSize = ambCtx.sampleRate * 3;
+      const buf = ambCtx.createBuffer(1, bufferSize, ambCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      if (mode === "white") {
+        for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * 0.45;
+      } else {
+        // Pink / brown smoothed noise for warm rain & ocean waves
+        let last = 0;
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < bufferSize; i++) {
+          const w = Math.random() * 2 - 1;
+          if (mode === "rain") {
+            b0 = 0.997 * b0 + w * 0.029;
+            b1 = 0.985 * b1 + w * 0.032;
+            b2 = 0.950 * b2 + w * 0.048;
+            data[i] = (b0 + b1 + b2 + w * 0.065) * 1.4;
+          } else {
+            last = (last + 0.025 * w) / 1.025;
+            data[i] = last * 3.1;
+          }
+        }
+      }
+
+      const src = ambCtx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+
+      const filter = ambCtx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = mode === "rain" ? 2100 : mode === "wave" ? 680 : 2800;
+
+      const master = ambCtx.createGain();
+      master.gain.value = ambVol * 0.65;
+
+      src.connect(filter);
+      if (mode === "wave") {
+        const lfo = ambCtx.createOscillator();
+        const lfoGain = ambCtx.createGain();
+        const swell = ambCtx.createGain();
+        swell.gain.value = 0.65;
+        lfo.type = "sine";
+        lfo.frequency.value = 0.11;
+        lfoGain.gain.value = 0.35;
+        lfo.connect(lfoGain);
+        lfoGain.connect(swell.gain);
+        filter.connect(swell);
+        swell.connect(master);
+        lfo.start();
+        ambNodes.push(lfo, lfoGain, swell);
+      } else {
+        filter.connect(master);
+      }
+      master.connect(ambCtx.destination);
+      src.start();
+
+      ambNodes.push(src, filter);
+      ambGain = master;
+      ambMode = mode;
+      const names = { rain: "Tiếng mưa nhẹ", white: "Ồn trắng êm", wave: "Sóng biển dịu" };
+      showToast(`Đang phát: ${names[mode]} (offline)`);
+    } catch (_) {
+      stopAmbient();
+      showToast("Chưa khởi tạo được âm thanh nền");
+    }
+    syncMusicFab();
+    renderMusicDrawer();
+  }
+
+  function renderMusicDrawer() {
+    const drawer = document.getElementById("music-drawer");
+    if (!drawer) return;
+    if (!bgOpen) {
+      drawer.classList.add("hidden");
+      syncMusicFab();
+      return;
+    }
+    const aud = document.getElementById("bg-audio");
+    const cur = bgTracks[bgIndex] || { id: "", title: "Chưa có bài", artist: "", icon: "🎵", src: "" };
+    const curSrc = getTrackSrc(cur);
+    const curTime = aud ? (aud.currentTime || 0) : 0;
+    const dur = aud && Number.isFinite(aud.duration) ? aud.duration : 0;
+    const seekPct = dur > 0 ? Math.min(100, (curTime / dur) * 100) : 0;
+    const listHtml = bgTracks.map((t, i) => {
+      const hasSrc = !!getTrackSrc(t);
+      const isLocal = !!bgLocalUrls[t.id];
+      const badge = hasSrc
+        ? `<span class="mdr-pill ok">${isLocal ? "Trên máy" : (i === bgIndex && bgPlaying ? "Đang phát" : "Sẵn sàng")}</span>`
+        : `<span class="mdr-pill">Chờ MP3</span>`;
+      return `
+        <button type="button" class="mdr-track ${i === bgIndex ? "active" : ""}" data-bg-idx="${i}">
+          <div class="mdr-track-l">
+            <span class="mdr-track-ico">${escapeHtml(t.icon || "🎵")}</span>
+            <div style="min-width:0;">
+              <div class="mdr-track-name">${escapeHtml(t.title)}</div>
+              <div class="mdr-track-art">${escapeHtml(t.artist || "")}</div>
+            </div>
+          </div>
+          ${badge}
+        </button>`;
+    }).join("");
+
+    drawer.innerHTML = `
+      <div class="mdr-head">
+        <h3>🎧 Nhạc nền học tập</h3>
+        <button type="button" class="mdr-close" id="btn-mdr-close" aria-label="Thu gọn">×</button>
+      </div>
+      <div class="mdr-now">
+        <div class="mdr-now-top">
+          <div class="mdr-art">${escapeHtml(cur.icon || "🎵")}</div>
+          <div style="min-width:0; flex:1;">
+            <div class="mdr-title">${escapeHtml(cur.title)}</div>
+            <div class="mdr-artist">${escapeHtml(cur.artist || "")}${curSrc ? "" : " · Chưa gắn MP3"}</div>
+          </div>
+        </div>
+        <input type="range" class="mdr-seek" id="mdr-seek" min="0" max="100" step="0.5" value="${seekPct.toFixed(1)}" ${curSrc ? "" : "disabled"} aria-label="Tua nhạc" />
+        <div class="mdr-time-row"><span id="mdr-t-cur">${fmtSec(curTime)}</span><span id="mdr-t-dur">${fmtSec(dur)}</span></div>
+        <div class="mdr-controls">
+          <button type="button" class="mdr-ctl" id="btn-mdr-prev" aria-label="Bài trước" title="Bài trước">⏮</button>
+          <button type="button" class="mdr-ctl play" id="btn-mdr-play" aria-label="${bgPlaying ? "Tạm dừng" : "Phát"}" title="${bgPlaying ? "Tạm dừng" : "Phát"}">${bgPlaying ? "⏸" : "▶"}</button>
+          <button type="button" class="mdr-ctl" id="btn-mdr-next" aria-label="Bài sau" title="Bài sau">⏭</button>
+          <button type="button" class="mdr-ctl ${bgLoop ? "loop-on" : ""}" id="btn-mdr-loop" aria-label="Lặp lại" title="Lặp lại bài: ${bgLoop ? "Bật" : "Tắt"}">🔁</button>
+        </div>
+        <div class="mdr-vol-row">
+          <span>🔊</span>
+          <input type="range" id="mdr-vol" min="0" max="100" value="${Math.round(bgVol * 100)}" aria-label="Âm lượng nhạc" />
+          <span>${Math.round(bgVol * 100)}%</span>
+        </div>
+      </div>
+
+      <div class="mdr-sec-title"><span>Danh sách bài (${bgTracks.length})</span></div>
+      <div class="mdr-list">${listHtml}</div>
+      <button type="button" class="mdr-upload-btn" id="btn-mdr-upload">+ Chọn file MP3 từ máy để nghe ngay</button>
+      <p class="small-muted" style="margin:5px 0 0; line-height:1.35;">File chọn từ máy chỉ phát trong phiên này. Gửi file MP3 vào chat để mình gắn cố định lên web.</p>
+
+      <div class="mdr-sec-title"><span>Âm thanh nền offline</span><span>${ambMode === "off" ? "Đang tắt" : "Đang bật"}</span></div>
+      <div class="mdr-ambient-row">
+        <button type="button" class="mdr-amb-btn ${ambMode === "rain" ? "active" : ""}" data-amb="rain">🌧 Mưa nhẹ</button>
+        <button type="button" class="mdr-amb-btn ${ambMode === "white" ? "active" : ""}" data-amb="white">📻 Ồn trắng</button>
+        <button type="button" class="mdr-amb-btn ${ambMode === "wave" ? "active" : ""}" data-amb="wave">🌊 Sóng êm</button>
+      </div>
+      <div class="mdr-vol-row">
+        <span>🎚</span>
+        <input type="range" id="mdr-amb-vol" min="0" max="100" value="${Math.round(ambVol * 100)}" aria-label="Âm lượng nền offline" />
+        <span>${Math.round(ambVol * 100)}%</span>
+      </div>
+    `;
+    drawer.classList.remove("hidden");
+    syncMusicFab();
+  }
+
+  function playTrackAt(idx, autoToggle = false) {
+    if (!bgTracks.length) return;
+    const nextIdx = ((idx % bgTracks.length) + bgTracks.length) % bgTracks.length;
+    const aud = document.getElementById("bg-audio");
+    if (!aud) return;
+    const track = bgTracks[nextIdx];
+    const src = getTrackSrc(track);
+    if (autoToggle && nextIdx === bgIndex && bgPlaying) {
+      aud.pause();
+      return;
+    }
+    bgIndex = nextIdx;
+    if (!src) {
+      bgPlaying = false;
+      renderMusicDrawer();
+      showToast(`Chưa có MP3 cho “${track.title}” — chọn từ máy hoặc gửi vào chat!`);
+      return;
+    }
+    if (aud.dataset.loadedSrc !== src) {
+      aud.src = src;
+      aud.dataset.loadedSrc = src;
+    }
+    aud.loop = bgLoop;
+    aud.volume = bgVol;
+    aud.play().then(() => {
+      bgPlaying = true;
+      renderMusicDrawer();
+    }).catch(() => {
+      bgPlaying = false;
+      renderMusicDrawer();
+      showToast(`Không phát được “${track.title}” — thử chọn lại file MP3`);
+    });
+  }
+
+  function initMusicPlayer() {
+    const fab = document.getElementById("music-fab");
+    const drawer = document.getElementById("music-drawer");
+    const aud = document.getElementById("bg-audio");
+    const fileInput = document.getElementById("bg-file-input");
+    if (!fab || !drawer || !aud) return;
+
+    fab.addEventListener("click", () => {
+      bgOpen = !bgOpen;
+      renderMusicDrawer();
+    });
+
+    aud.addEventListener("play", () => { bgPlaying = true; renderMusicDrawer(); });
+    aud.addEventListener("pause", () => { bgPlaying = false; renderMusicDrawer(); });
+    aud.addEventListener("ended", () => {
+      if (bgLoop) { aud.currentTime = 0; aud.play().catch(() => {}); return; }
+      const nextLoaded = bgTracks.findIndex((t, i) => i > bgIndex && getTrackSrc(t));
+      const wrapLoaded = nextLoaded >= 0 ? nextLoaded : bgTracks.findIndex(t => getTrackSrc(t));
+      if (wrapLoaded >= 0 && wrapLoaded !== bgIndex) playTrackAt(wrapLoaded, false);
+      else { bgPlaying = false; renderMusicDrawer(); }
+    });
+    aud.addEventListener("timeupdate", () => {
+      if (!bgOpen) return;
+      const seek = document.getElementById("mdr-seek");
+      const tCur = document.getElementById("mdr-t-cur");
+      const tDur = document.getElementById("mdr-t-dur");
+      const dur = Number.isFinite(aud.duration) ? aud.duration : 0;
+      if (seek && dur > 0) seek.value = ((aud.currentTime / dur) * 100).toFixed(1);
+      if (tCur) tCur.textContent = fmtSec(aud.currentTime);
+      if (tDur) tDur.textContent = fmtSec(dur);
+    });
+    aud.addEventListener("error", () => {
+      if (!aud.dataset.loadedSrc) return;
+      bgPlaying = false;
+      renderMusicDrawer();
+      showToast("Lỗi đọc file nhạc — kiểm tra định dạng MP3");
+    });
+
+    if (fileInput) {
+      fileInput.addEventListener("change", () => {
+        const files = Array.from(fileInput.files || []);
+        if (!files.length) return;
+        let firstPlay = -1;
+        files.forEach(f => {
+          const fname = f.name.toLowerCase();
+          const matchIdx = bgTracks.findIndex(t =>
+            fname.includes(t.title.toLowerCase().split(" ")[0]) || fname.includes(t.id)
+          );
+          const url = URL.createObjectURL(f);
+          if (matchIdx >= 0) {
+            if (bgLocalUrls[bgTracks[matchIdx].id]) URL.revokeObjectURL(bgLocalUrls[bgTracks[matchIdx].id]);
+            bgLocalUrls[bgTracks[matchIdx].id] = url;
+            if (firstPlay < 0) firstPlay = matchIdx;
+          } else {
+            const newId = `local-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+            bgTracks.push({
+              id: newId,
+              title: f.name.replace(/\.[^.]+$/, ""),
+              artist: "File trên máy",
+              icon: "🎵",
+              src: ""
+            });
+            bgLocalUrls[newId] = url;
+            if (firstPlay < 0) firstPlay = bgTracks.length - 1;
+          }
+        });
+        fileInput.value = "";
+        showToast(`Đã nạp ${files.length} file nhạc trên máy!`);
+        if (firstPlay >= 0) playTrackAt(firstPlay, false);
+        else renderMusicDrawer();
+      });
+    }
+
+    drawer.addEventListener("click", e => {
+      const t = e.target;
+      if (t.closest("#btn-mdr-close")) { bgOpen = false; renderMusicDrawer(); return; }
+      if (t.closest("#btn-mdr-play")) {
+        if (bgPlaying) aud.pause();
+        else playTrackAt(bgIndex, false);
+        return;
+      }
+      if (t.closest("#btn-mdr-prev")) { playTrackAt(bgIndex - 1, false); return; }
+      if (t.closest("#btn-mdr-next")) { playTrackAt(bgIndex + 1, false); return; }
+      if (t.closest("#btn-mdr-loop")) {
+        bgLoop = !bgLoop;
+        aud.loop = bgLoop;
+        showToast(`Lặp lại bài: ${bgLoop ? "Bật" : "Tắt"}`);
+        renderMusicDrawer();
+        return;
+      }
+      if (t.closest("#btn-mdr-upload") && fileInput) { fileInput.click(); return; }
+      const tr = t.closest("[data-bg-idx]");
+      if (tr) { playTrackAt(Number(tr.dataset.bgIdx), true); return; }
+      const amb = t.closest("[data-amb]");
+      if (amb) { startAmbient(amb.dataset.amb); }
+    });
+
+    drawer.addEventListener("input", e => {
+      const t = e.target;
+      if (t.id === "mdr-seek" && Number.isFinite(aud.duration) && aud.duration > 0) {
+        aud.currentTime = (Number(t.value) / 100) * aud.duration;
+      } else if (t.id === "mdr-vol") {
+        bgVol = Math.max(0, Math.min(1, Number(t.value) / 100));
+        aud.volume = bgVol;
+        if (t.nextElementSibling) t.nextElementSibling.textContent = `${Math.round(bgVol * 100)}%`;
+      } else if (t.id === "mdr-amb-vol") {
+        ambVol = Math.max(0, Math.min(1, Number(t.value) / 100));
+        if (ambGain) ambGain.gain.value = ambVol * 0.65;
+        if (t.nextElementSibling) t.nextElementSibling.textContent = `${Math.round(ambVol * 100)}%`;
+      }
+    });
+  }
+
   // Boot
   applyThemePref(getThemePref());
+  initMusicPlayer();
   parseHash();
   render();
   if (wipedOnBoot) {
