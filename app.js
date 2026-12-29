@@ -2372,6 +2372,7 @@
   let bgLoop = true;
   let bgVol = 0.75;
   let bgPlaying = false;
+  let bgLoading = false;
   let ambMode = "off"; // "off" | "rain" | "white" | "wave"
   let ambVol = 0.45;
   let ambCtx = null;
@@ -2515,7 +2516,7 @@
       const hasSrc = !!getTrackSrc(t);
       const isLocal = !!bgLocalUrls[t.id];
       const badge = hasSrc
-        ? `<span class="mdr-pill ok">${isLocal ? "Trên máy" : (i === bgIndex && bgPlaying ? "Đang phát" : "Sẵn sàng")}</span>`
+        ? `<span class="mdr-pill ok">${isLocal ? "Trên máy" : (i === bgIndex && bgLoading ? "Đang tải…" : (i === bgIndex && bgPlaying ? "Đang phát" : "Sẵn sàng"))}</span>`
         : `<span class="mdr-pill">Chờ MP3</span>`;
       return `
         <button type="button" class="mdr-track ${i === bgIndex ? "active" : ""}" data-bg-idx="${i}">
@@ -2540,14 +2541,14 @@
           <div class="mdr-art">${escapeHtml(cur.icon || "🎵")}</div>
           <div style="min-width:0; flex:1;">
             <div class="mdr-title">${escapeHtml(cur.title)}</div>
-            <div class="mdr-artist">${escapeHtml(cur.artist || "")}${curSrc ? "" : " · Chưa gắn MP3"}</div>
+            <div class="mdr-artist">${escapeHtml(cur.artist || "")}${curSrc ? (bgLoading ? " · Đang tải nhạc…" : "") : " · Chưa gắn MP3"}</div>
           </div>
         </div>
         <input type="range" class="mdr-seek" id="mdr-seek" min="0" max="100" step="0.5" value="${seekPct.toFixed(1)}" ${curSrc ? "" : "disabled"} aria-label="Tua nhạc" />
         <div class="mdr-time-row"><span id="mdr-t-cur">${fmtSec(curTime)}</span><span id="mdr-t-dur">${fmtSec(dur)}</span></div>
         <div class="mdr-controls">
           <button type="button" class="mdr-ctl" id="btn-mdr-prev" aria-label="Bài trước" title="Bài trước">⏮</button>
-          <button type="button" class="mdr-ctl play" id="btn-mdr-play" aria-label="${bgPlaying ? "Tạm dừng" : "Phát"}" title="${bgPlaying ? "Tạm dừng" : "Phát"}">${bgPlaying ? "⏸" : "▶"}</button>
+          <button type="button" class="mdr-ctl play" id="btn-mdr-play" aria-label="${bgPlaying ? "Tạm dừng" : "Phát"}" title="${bgPlaying ? "Tạm dừng" : "Phát"}">${bgLoading ? "⏳" : (bgPlaying ? "⏸" : "▶")}</button>
           <button type="button" class="mdr-ctl" id="btn-mdr-next" aria-label="Bài sau" title="Bài sau">⏭</button>
           <button type="button" class="mdr-ctl ${bgLoop ? "loop-on" : ""}" id="btn-mdr-loop" aria-label="Lặp lại" title="Lặp lại bài: ${bgLoop ? "Bật" : "Tắt"}">🔁</button>
         </div>
@@ -2600,16 +2601,22 @@
     if (aud.dataset.loadedSrc !== src) {
       aud.src = src;
       aud.dataset.loadedSrc = src;
+      if (aud.load) aud.load();
     }
     aud.loop = bgLoop;
     aud.volume = bgVol;
+    bgLoading = true;
+    renderMusicDrawer();
     aud.play().then(() => {
+      bgLoading = false;
       bgPlaying = true;
       renderMusicDrawer();
-    }).catch(() => {
+    }).catch(err => {
+      bgLoading = false;
       bgPlaying = false;
       renderMusicDrawer();
-      showToast(`Không phát được “${track.title}” — thử chọn lại file MP3`);
+      const reason = err && err.name ? ` (${err.name})` : "";
+      showToast(`Chưa phát được “${track.title}”${reason} — kiểm tra mạng/âm lượng`);
     });
   }
 
@@ -2625,8 +2632,11 @@
       renderMusicDrawer();
     });
 
+    aud.addEventListener("waiting", () => { bgLoading = true; renderMusicDrawer(); });
+    aud.addEventListener("canplay", () => { if (bgLoading) { bgLoading = false; renderMusicDrawer(); } });
+    aud.addEventListener("playing", () => { bgLoading = false; bgPlaying = true; renderMusicDrawer(); });
     aud.addEventListener("play", () => { bgPlaying = true; renderMusicDrawer(); });
-    aud.addEventListener("pause", () => { bgPlaying = false; renderMusicDrawer(); });
+    aud.addEventListener("pause", () => { bgLoading = false; bgPlaying = false; renderMusicDrawer(); });
     aud.addEventListener("ended", () => {
       if (bgLoop) { aud.currentTime = 0; aud.play().catch(() => {}); return; }
       const nextLoaded = bgTracks.findIndex((t, i) => i > bgIndex && getTrackSrc(t));
@@ -2646,9 +2656,11 @@
     });
     aud.addEventListener("error", () => {
       if (!aud.dataset.loadedSrc) return;
+      bgLoading = false;
       bgPlaying = false;
       renderMusicDrawer();
-      showToast("Lỗi đọc file nhạc — kiểm tra định dạng MP3");
+      const code = aud.error && aud.error.code ? ` (mã ${aud.error.code})` : "";
+      showToast(`Lỗi tải file nhạc${code} — thử bấm lại hoặc chọn bài khác`);
     });
 
     if (fileInput) {
