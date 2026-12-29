@@ -1,4 +1,4 @@
-const CACHE_NAME = "on-tap-8-v2";
+const CACHE_NAME = "on-tap-8-v3";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -86,6 +86,29 @@ self.addEventListener("fetch", event => {
         .catch(() => caches.match(req).then(c => c || Response.error()))
     );
   }
+});
+
+self.addEventListener("push", event => {
+  let data = { title: "Nhắc học lớp 8 🔔", body: "Không học đi, coi TikTok hoài à? 👀", url: "./index.html", tag: "on-tap-8-push" };
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === "object") data = { ...data, ...parsed };
+    } catch (_) {
+      data.body = event.data.text() || data.body;
+    }
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "Nhắc học lớp 8 🔔", {
+      body: data.body || "",
+      icon: "icon.svg",
+      badge: "icon.svg",
+      tag: data.tag || "on-tap-8-push",
+      renotify: true,
+      vibrate: [220, 120, 220],
+      data: { url: data.url || "./index.html" }
+    })
+  );
 });
 
 self.addEventListener("notificationclick", event => {

@@ -5,6 +5,7 @@
   const THEME_KEY = "on_tap_8_theme_v1";
   const GOALS_KEY = "on_tap_8_goals_v1";
   const REMIND_KEY = "on_tap_8_schedule_v1";
+  const PUSH_KEY = "on_tap_8_push_v1";
   const MAX_EXITS = 3;
   const MAX_REMINDER_SHOWS = 3;
   const REMINDER_COOLDOWN_MS = 28000;
@@ -639,8 +640,184 @@
     message: REMINDER_PRESETS[0]
   };
 
+  function isNativeAndroid() {
+    return !!(window.AndroidNotify && typeof window.AndroidNotify.isNative === "function" && window.AndroidNotify.isNative());
+  }
+
+  function loadPushCfg() {
+    try {
+      const raw = localStorage.getItem(PUSH_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (p && typeof p === "object") {
+          return {
+            workerUrl: String(p.workerUrl || "").replace(/\/+$/, ""),
+            deviceId: String(p.deviceId || `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`),
+            enabled: !!p.enabled,
+            subscription: p.subscription || null
+          };
+        }
+      }
+    } catch (_) {}
+    return {
+      workerUrl: "",
+      deviceId: `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+      enabled: false,
+      subscription: null
+    };
+  }
+
+  let pushCfg = loadPushCfg();
+
+  function savePushCfg() {
+    try { localStorage.setItem(PUSH_KEY, JSON.stringify(pushCfg)); } catch (_) {}
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const rawData = atob(base64);
+    const out = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i++) out[i] = rawData.charCodeAt(i);
+    return out;
+  }
+
+  function buildSyncPayloadReminders() {
+    return studyReminders.map(r => {
+      const subObj = r.subId ? SUBJECTS.find(s => s.id === r.subId) : null;
+      return {
+        id: r.id,
+        time: r.time,
+        days: Array.isArray(r.days) ? r.days : [1, 2, 3, 4, 5, 6, 0],
+        subId: r.subId || "",
+        title: subObj ? `Nhắc học ${subObj.title} 🔔` : "Nhắc học lớp 8 🔔",
+        message: r.message || REMINDER_PRESETS[0],
+        url: getReminderTargetUrl(r.subId || ""),
+        enabled: !!r.enabled,
+        lastFired: r.lastFiredDate || ""
+      };
+    });
+  }
+
+  function syncNativeAndroidReminders() {
+    if (!isNativeAndroid() || typeof window.AndroidNotify.syncReminders !== "function") return;
+    try { window.AndroidNotify.syncReminders(JSON.stringify(buildSyncPayloadReminders())); } catch (_) {}
+  }
+
+  function syncWebPushReminders(silent = true) {
+    if (!pushCfg.enabled || !pushCfg.workerUrl || !pushCfg.subscription) return Promise.resolve(false);
+    return fetch(`${pushCfg.workerUrl}/sync`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        deviceId: pushCfg.deviceId,
+        tzOffsetMin: new Date().getTimezoneOffset(),
+        subscription: pushCfg.subscription,
+        reminders: buildSyncPayloadReminders()
+      })
+    })
+      .then(r => r.json())
+      .then(d => {
+        if (!silent) showToast(d && d.ok ? "Đã đồng bộ lịch nhắc lên Cloudflare Push ✓" : "Đồng bộ thất bại — kiểm tra URL Worker!");
+        return !!(d && d.ok);
+      })
+      .catch(() => {
+        if (!silent) showToast("Không kết nối được Worker — kiểm tra lại URL!");
+        return false;
+      });
+  }
+
+  function enableWebPush() {
+    const cleanUrl = String(pushCfg.workerUrl || "").trim().replace(/\/+$/, "");
+    if (!/^https?:\/\/.+/.test(cleanUrl)) {
+      showToast("Nhập URL Cloudflare Worker trước (vd: https://on-tap-8-push.xxx.workers.dev)");
+      return;
+    }
+    pushCfg.workerUrl = cleanUrl;
+    savePushCfg();
+    if (!("serviceWorker" in navigator) || typeof Notification === "undefined" || !("PushManager" in window)) {
+      showToast("Trình duyệt này chưa hỗ trợ Web Push (iPhone cần Thêm vào Màn hình chính trước!)");
+      return;
+    }
+    Notification.requestPermission().then(perm => {
+      if (perm !== "granted") {
+        showToast("Bạn chưa cấp quyền thông báo!");
+        render();
+        return;
+      }
+      return fetch(`${cleanUrl}/vapid-public-key`)
+        .then(r => r.json())
+        .then(d => {
+          if (!d || !d.publicKey) throw new Error("Worker thiếu VAPID_PUBLIC_KEY");
+          return navigator.serviceWorker.ready.then(reg =>
+            reg.pushManager.getSubscription().then(existing =>
+              existing || reg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(d.publicKey)
+              })
+            )
+          );
+        })
+        .then(subObj => {
+          pushCfg.subscription = subObj.toJSON ? subObj.toJSON() : subObj;
+          pushCfg.enabled = true;
+          savePushCfg();
+          return syncWebPushReminders(true);
+        })
+        .then(ok => {
+          render();
+          showToast(ok ? "🎉 Đã bật Push đóng web thành công!" : "Đã lưu đăng ký nhưng chưa sync được Worker.");
+        });
+    }).catch(err => {
+      showToast(`Lỗi bật Push: ${(err && err.message) || "kiểm tra Worker URL"}`);
+    });
+  }
+
+  function sendTestWebPush() {
+    if (!pushCfg.enabled || !pushCfg.workerUrl || !pushCfg.subscription) {
+      showToast("Hãy bật Push đóng web trước nhé!");
+      return;
+    }
+    const msg = String(remDraft.message || "").trim() || REMINDER_PRESETS[0];
+    fetch(`${pushCfg.workerUrl}/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subscription: pushCfg.subscription,
+        title: "Nhắc học lớp 8 🔔",
+        body: msg,
+        url: getReminderTargetUrl(remDraft.subId || "")
+      })
+    })
+      .then(r => r.json())
+      .then(d => showToast(d && d.ok ? "Đã gửi Push thử — kiểm tra thanh thông báo điện thoại!" : `Gửi thất bại (${(d && (d.status || d.error)) || "lỗi"})`))
+      .catch(() => showToast("Không gọi được Worker /test"));
+  }
+
+  function disableWebPush() {
+    const oldUrl = pushCfg.workerUrl;
+    const oldId = pushCfg.deviceId;
+    pushCfg.enabled = false;
+    pushCfg.subscription = null;
+    savePushCfg();
+    if (oldUrl) {
+      fetch(`${oldUrl}/delete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceId: oldId })
+      }).catch(() => {});
+    }
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+      navigator.serviceWorker.ready.then(reg => reg.pushManager.getSubscription()).then(s => { if (s) s.unsubscribe(); }).catch(() => {});
+    }
+    render();
+    showToast("Đã tắt Push đóng web");
+  }
+
   function saveReminders() {
     try { localStorage.setItem(REMIND_KEY, JSON.stringify(studyReminders)); } catch (_) {}
+    syncNativeAndroidReminders();
+    syncWebPushReminders(true);
   }
 
   function formatDaysLabel(days) {
@@ -753,6 +930,11 @@
   }
 
   function fireSystemNotification(title, body, subId = "") {
+    if (isNativeAndroid() && typeof window.AndroidNotify.testNotification === "function") {
+      try { window.AndroidNotify.testNotification(title, body, subId || ""); } catch (_) {}
+      showToast(`🔔 ${body}`);
+      return;
+    }
     const targetUrl = getReminderTargetUrl(subId);
     showToast(`🔔 ${body}`);
     if (getNotifPerm() !== "granted") return;
@@ -1610,15 +1792,36 @@
 
         <div class="rem-info-box">
           <strong>Cách báo cả khi tắt hẳn web / khóa máy (miễn phí 100%):</strong><br/>
-          Bấm <strong>📅 Thêm vào Lịch (.ics)</strong> → chạm mở file vừa tải bằng <strong>Google Calendar / Lịch điện thoại</strong> → bấm <strong>Lưu</strong>. Điện thoại sẽ tự rung đúng giờ mỗi ngày kèm link bấm thẳng vào web!
+          ${isNativeAndroid()
+            ? `✅ <strong>App Android đã sẵn sàng!</strong> Mọi lịch nhắc bạn tạo/bật bên dưới đều tự động nạp vào <strong>báo thức gốc của Android</strong> — nổ banner trượt từ trên màn hình kèm tiếng &amp; rung giống Messenger/TikTok kể cả khi <strong>tắt hẳn app &amp; mất mạng</strong>!`
+            : `Bấm <strong>📅 Thêm vào Lịch (.ics)</strong> để dùng Lịch điện thoại, <em>hoặc</em> cấu hình <strong>☁️ Push khi đóng hẳn web</strong> bên dưới để nhận banner kiểu Messenger/TikTok trực tiếp.`}
           <div class="rem-perm-row">
-            <div>${permBadge} <span class="small-muted">(báo thêm khi web đang mở nền)</span></div>
+            <div>${isNativeAndroid() ? `<span class="badge badge-ok">📱 Báo thức gốc Android đang bật</span>` : `${permBadge} <span class="small-muted">(báo thêm khi web đang mở nền)</span>`}</div>
             <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-              ${perm === "default" ? `<button type="button" class="btn btn-sm btn-primary" id="btn-rem-perm">Bật TB trình duyệt</button>` : ""}
+              ${!isNativeAndroid() && perm === "default" ? `<button type="button" class="btn btn-sm btn-primary" id="btn-rem-perm">Bật TB trình duyệt</button>` : ""}
+              ${isNativeAndroid() ? `<button type="button" class="btn btn-sm" id="btn-rem-exact-perm">Quyền báo đúng giờ</button>` : ""}
               <button type="button" class="btn btn-sm" id="btn-rem-test-draft">🧪 Bắn thử ngay</button>
             </div>
           </div>
         </div>
+
+        ${isNativeAndroid() ? "" : `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.45rem;">
+              <h3 class="section-title" style="margin:0;">☁️ Push kiểu Messenger / TikTok (Cloudflare Worker)</h3>
+              <span class="badge ${pushCfg.enabled ? "badge-ok" : "badge-muted"}">${pushCfg.enabled ? "✓ Đang bật" : "Chưa bật"}</span>
+            </div>
+            <p class="small-muted" style="margin:0 0 0.6rem;">Dán URL Cloudflare Worker miễn phí (thư mục <code>on-tap-8-push/</code>) để nhận banner đẩy thẳng từ trên màn hình khi <strong>đóng hẳn trình duyệt / khóa máy</strong>.</p>
+            <input type="url" id="rem-worker-url" class="rem-input" placeholder="https://on-tap-8-push.<ten-ban>.workers.dev" value="${escapeHtml(pushCfg.workerUrl)}" />
+            <div style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.6rem;">
+              ${pushCfg.enabled
+                ? `<button type="button" class="btn btn-sm btn-primary" id="btn-push-test">🧪 Gửi Push thử</button>
+                   <button type="button" class="btn btn-sm" id="btn-push-sync">🔄 Đồng bộ lịch</button>
+                   <button type="button" class="btn btn-sm" id="btn-push-disable">Tắt Push</button>`
+                : `<button type="button" class="btn btn-sm btn-primary" id="btn-push-enable">🔔 Bật Push đóng web</button>`}
+            </div>
+          </div>
+        `}
 
         <div class="card">
           <h3 class="section-title" style="margin-bottom:0.75rem;">➕ Tạo lịch nhắc mới</h3>
@@ -3381,6 +3584,11 @@
       remDraft.subId = e.target.value || "";
       return;
     }
+    if (e.target.id === "rem-worker-url") {
+      pushCfg.workerUrl = String(e.target.value || "").trim().replace(/\/+$/, "");
+      savePushCfg();
+      return;
+    }
     if (e.target.id === "global-search") {
       searchQuery = e.target.value;
       const clearBtn = document.getElementById("btn-clear-search");
@@ -3422,6 +3630,16 @@
     if (remindersMode) {
       if (t.closest("[data-go-home-btn]")) { navigate(null); return; }
       if (t.id === "btn-rem-perm") { requestNotifPermission(); return; }
+      if (t.id === "btn-rem-exact-perm") {
+        if (isNativeAndroid() && typeof window.AndroidNotify.requestExactAlarm === "function") {
+          try { window.AndroidNotify.requestExactAlarm(); } catch (_) {}
+        }
+        return;
+      }
+      if (t.id === "btn-push-enable") { enableWebPush(); return; }
+      if (t.id === "btn-push-test") { sendTestWebPush(); return; }
+      if (t.id === "btn-push-sync") { syncWebPushReminders(false); return; }
+      if (t.id === "btn-push-disable") { disableWebPush(); return; }
       if (t.id === "btn-rem-test-draft") {
         const msg = String(remDraft.message || "").trim() || REMINDER_PRESETS[0];
         fireSystemNotification("Nhắc học lớp 8 🔔", msg, remDraft.subId || "");
@@ -4653,6 +4871,7 @@
   // Boot
   applyThemePref(getThemePref());
   initMusicPlayer();
+  syncNativeAndroidReminders();
   parseHash();
   render();
   if (wipedOnBoot) {
