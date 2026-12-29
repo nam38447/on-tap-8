@@ -637,8 +637,168 @@
     time: "19:30",
     days: [1, 2, 3, 4, 5, 6, 0],
     subId: "",
-    message: REMINDER_PRESETS[0]
+    message: REMINDER_PRESETS[0],
+    nagEnabled: false,
+    nagIntervalMin: 2,
+    nagMaxCount: 5
   };
+
+  const NAG_PREFIXES = [
+    "Vẫn chưa chịu học hả? ",
+    "Lần nhắc này gắt hơn nha! ",
+    "Alo alo, đề cương đang đợi kìa! ",
+    "Đừng lướt nữa, vô ôn 5 phút đi! ",
+    "Điện thoại giận luôn rồi đó 😤 "
+  ];
+
+  // Custom notification sound state (Android internal file OR browser IndexedDB)
+  const SFX_DB_NAME = "on_tap_8_sfx_db";
+  let customSoundName = "";
+  let customSoundBlobUrl = "";
+  let activeBrowserNag = null; // { remId, title, msg, subId, intervalMin, maxCount, step, nextAtMs }
+
+  function openSfxDb() {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === "undefined") return reject(new Error("no idb"));
+      const req = indexedDB.open(SFX_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("sounds")) db.createObjectStore("sounds");
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function loadCustomSoundMeta() {
+    if (isNativeAndroid()) {
+      try {
+        customSoundName = (typeof window.AndroidNotify.getSoundName === "function" ? window.AndroidNotify.getSoundName() : "") || "";
+      } catch (_) {}
+      return;
+    }
+    openSfxDb()
+      .then(db => new Promise(resolve => {
+        const tx = db.transaction("sounds", "readonly");
+        const req = tx.objectStore("sounds").get("custom_ringtone");
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      }))
+      .then(rec => {
+        if (rec && rec.blob) {
+          if (customSoundBlobUrl) { try { URL.revokeObjectURL(customSoundBlobUrl); } catch (_) {} }
+          customSoundBlobUrl = URL.createObjectURL(rec.blob);
+          customSoundName = rec.name || "Nhạc chuông tự thêm";
+          if (remindersMode) render();
+        }
+      })
+      .catch(() => {});
+  }
+
+  function saveBrowserCustomSound(file) {
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      showToast("File âm thanh vượt quá 15MB — chọn file ngắn hơn nhé!");
+      return;
+    }
+    const name = file.name || "Nhạc chuông tự thêm";
+    openSfxDb()
+      .then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction("sounds", "readwrite");
+        tx.objectStore("sounds").put({ name, blob: file }, "custom_ringtone");
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      }))
+      .then(() => {
+        if (customSoundBlobUrl) { try { URL.revokeObjectURL(customSoundBlobUrl); } catch (_) {} }
+        customSoundBlobUrl = URL.createObjectURL(file);
+        customSoundName = name;
+        render();
+        showToast(`Đã lưu nhạc chuông: ${name}`);
+      })
+      .catch(() => showToast("Không lưu được file âm thanh trên trình duyệt này"));
+  }
+
+  function clearCustomSoundPref() {
+    if (isNativeAndroid() && typeof window.AndroidNotify.clearSound === "function") {
+      try { window.AndroidNotify.clearSound(); } catch (_) {}
+      customSoundName = "";
+      render();
+      showToast("Đã chuyển về chuông mặc định");
+      return;
+    }
+    if (customSoundBlobUrl) { try { URL.revokeObjectURL(customSoundBlobUrl); } catch (_) {} }
+    customSoundBlobUrl = "";
+    customSoundName = "";
+    openSfxDb()
+      .then(db => new Promise(resolve => {
+        const tx = db.transaction("sounds", "readwrite");
+        tx.objectStore("sounds").delete("custom_ringtone");
+        tx.oncomplete = () => resolve();
+      }))
+      .catch(() => {});
+    render();
+    showToast("Đã chuyển về chuông mặc định");
+  }
+
+  function playBrowserCustomSound() {
+    if (!customSoundBlobUrl) return;
+    try {
+      const a = new Audio(customSoundBlobUrl);
+      a.volume = 0.9;
+      a.play().catch(() => {});
+      setTimeout(() => { try { a.pause(); a.currentTime = 0; } catch (_) {} }, 18000);
+    } catch (_) {}
+  }
+
+  window._onAndroidSoundPicked = name => {
+    customSoundName = String(name || "");
+    render();
+  };
+
+  function ackAllNags(silent = true) {
+    const hadLocal = !!activeBrowserNag;
+    activeBrowserNag = null;
+    if (isNativeAndroid() && typeof window.AndroidNotify.stopNag === "function") {
+      try { window.AndroidNotify.stopNag(); } catch (_) {}
+    }
+    if (pushCfg.enabled && pushCfg.workerUrl) {
+      fetch(`${pushCfg.workerUrl}/ack`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceId: pushCfg.deviceId })
+      }).catch(() => {});
+    }
+    if (!silent) {
+      showToast("Đã tắt thông báo làm phiền! Học tốt nhé 💪");
+      render();
+    } else if (hadLocal && remindersMode) {
+      render();
+    }
+  }
+
+  function checkOnlineWebUpdate() {
+    showToast("Đang kiểm tra bản mới online...");
+    const doneReload = () => {
+      try {
+        const sep = location.search ? "&" : "?";
+        location.replace(`${location.pathname}${location.search}${sep}u=${Date.now()}${location.hash}`);
+      } catch (_) {
+        location.reload();
+      }
+    };
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+      navigator.serviceWorker.getRegistration()
+        .then(reg => (reg ? reg.update().then(() => reg) : null))
+        .then(() => {
+          showToast("Đã cập nhật bản mới nhất — đang tải lại!");
+          setTimeout(doneReload, 500);
+        })
+        .catch(() => doneReload());
+    } else {
+      doneReload();
+    }
+  }
 
   function isNativeAndroid() {
     return !!(window.AndroidNotify && typeof window.AndroidNotify.isNative === "function" && window.AndroidNotify.isNative());
@@ -694,6 +854,9 @@
         message: r.message || REMINDER_PRESETS[0],
         url: getReminderTargetUrl(r.subId || ""),
         enabled: !!r.enabled,
+        nagEnabled: !!r.nagEnabled,
+        nagIntervalMin: Math.max(1, Math.min(30, Number(r.nagIntervalMin) || 2)),
+        nagMaxCount: Math.max(1, Math.min(30, Number(r.nagMaxCount) || 5)),
         lastFired: r.lastFiredDate || ""
       };
     });
@@ -929,7 +1092,7 @@
     return Notification.permission || "default";
   }
 
-  function fireSystemNotification(title, body, subId = "") {
+  function fireSystemNotification(title, body, subId = "", isNag = false) {
     if (isNativeAndroid() && typeof window.AndroidNotify.testNotification === "function") {
       try { window.AndroidNotify.testNotification(title, body, subId || ""); } catch (_) {}
       showToast(`🔔 ${body}`);
@@ -937,8 +1100,17 @@
     }
     const targetUrl = getReminderTargetUrl(subId);
     showToast(`🔔 ${body}`);
+    playBrowserCustomSound();
     if (getNotifPerm() !== "granted") return;
-    const opts = { body, icon: "icon.svg", badge: "icon.svg", tag: "on-tap-8-schedule", renotify: true, data: { url: targetUrl } };
+    const opts = {
+      body,
+      icon: "icon.svg",
+      badge: "icon.svg",
+      tag: isNag ? `on-tap-8-nag-${Date.now()}` : "on-tap-8-schedule",
+      renotify: true,
+      vibrate: isNag ? [260, 110, 260, 110, 260] : [220, 120, 220],
+      data: { url: targetUrl }
+    };
     if (navigator.serviceWorker && navigator.serviceWorker.ready) {
       navigator.serviceWorker.ready
         .then(reg => reg.showNotification(title, opts))
@@ -967,6 +1139,21 @@
   }
 
   function checkStudyReminders() {
+    const nowMs = Date.now();
+    if (activeBrowserNag && nowMs >= activeBrowserNag.nextAtMs) {
+      const n = activeBrowserNag;
+      const step = n.step;
+      const dispTitle = `[Lần ${step + 1}] ${n.title}`;
+      const dispBody = `${NAG_PREFIXES[step % NAG_PREFIXES.length]}${n.msg}`;
+      fireSystemNotification(dispTitle, dispBody, n.subId || "", true);
+      if (step + 1 < n.maxCount) {
+        n.step = step + 1;
+        n.nextAtMs = nowMs + n.intervalMin * 60000;
+      } else {
+        activeBrowserNag = null;
+      }
+      if (remindersMode) render();
+    }
     if (!studyReminders.length) return;
     const now = new Date();
     const hhmm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
@@ -982,7 +1169,15 @@
       changed = true;
       const subObj = rem.subId ? SUBJECTS.find(s => s.id === rem.subId) : null;
       const title = subObj ? `Nhắc học ${subObj.title} 🔔` : "Nhắc học lớp 8 🔔";
-      fireSystemNotification(title, rem.message || REMINDER_PRESETS[0], rem.subId || "");
+      const msg = rem.message || REMINDER_PRESETS[0];
+      fireSystemNotification(title, msg, rem.subId || "", !!rem.nagEnabled);
+      if (rem.nagEnabled && !isNativeAndroid()) {
+        const intervalMin = Math.max(1, Math.min(30, Number(rem.nagIntervalMin) || 2));
+        const maxCount = Math.max(1, Math.min(30, Number(rem.nagMaxCount) || 5));
+        if (maxCount > 1) {
+          activeBrowserNag = { remId: rem.id, title, msg, subId: rem.subId || "", intervalMin, maxCount, step: 1, nextAtMs: nowMs + intervalMin * 60000 };
+        }
+      }
     });
     if (changed) saveReminders();
   }
@@ -1758,13 +1953,19 @@
           : `<span class="badge badge-muted">Chưa cấp quyền TB</span>`;
 
     const activeList = studyReminders.filter(r => r.enabled);
+    const nativeVer = (isNativeAndroid() && typeof window.AndroidNotify.getAppVersion === "function")
+      ? (() => { try { return window.AndroidNotify.getAppVersion(); } catch (_) { return "1.0.0"; } })()
+      : "";
     const listHtml = studyReminders.length ? studyReminders.map(rem => {
       const subObj = rem.subId ? SUBJECTS.find(s => s.id === rem.subId) : null;
+      const nagTag = rem.nagEnabled
+        ? `<span class="rem-badge-nag">😠 Lặp ${Number(rem.nagIntervalMin) || 2}p × ${Number(rem.nagMaxCount) || 5}</span>`
+        : "";
       return `
         <div class="rem-item ${rem.enabled ? "" : "off"}">
           <div class="rem-item-top">
             <div style="min-width:0;">
-              <div class="rem-time">${escapeHtml(rem.time)}</div>
+              <div class="rem-time">${escapeHtml(rem.time)}${nagTag}</div>
               <div class="rem-msg">${escapeHtml(rem.message)}</div>
               <div class="rem-meta">${escapeHtml(formatDaysLabel(rem.days))} · ${subObj ? escapeHtml(`${subObj.icon || ""} ${subObj.title}`) : "Trang chủ (Tất cả môn)"}</div>
             </div>
@@ -1772,13 +1973,14 @@
           </div>
           <div class="rem-item-actions">
             <button type="button" class="btn btn-sm" data-rem-test="${escapeHtml(rem.id)}">🧪 Thử báo</button>
-            <button type="button" class="btn btn-sm btn-primary" data-rem-ics="${escapeHtml(rem.id)}">📅 Thêm vào Lịch (.ics)</button>
+            <button type="button" class="btn btn-sm ${rem.nagEnabled ? "btn-amber" : ""}" data-rem-nag-toggle="${escapeHtml(rem.id)}">${rem.nagEnabled ? "😠 Đang làm phiền" : "Bật làm phiền"}</button>
+            <button type="button" class="btn btn-sm btn-primary" data-rem-ics="${escapeHtml(rem.id)}">📅 Lịch (.ics)</button>
             <button type="button" class="btn btn-sm" data-rem-copy="${escapeHtml(rem.id)}">📋 Chép</button>
             <button type="button" class="btn btn-sm" data-rem-del="${escapeHtml(rem.id)}">🗑 Xóa</button>
           </div>
         </div>
       `;
-    }).join("") : `<p class="small-muted" style="margin:0;">Chưa có lịch nhắc nào. Thêm ở khung trên rồi bấm <strong>Thêm vào Lịch (.ics)</strong> để điện thoại tự báo đúng giờ kể cả khi tắt hẳn web nhé!</p>`;
+    }).join("") : `<p class="small-muted" style="margin:0;">Chưa có lịch nhắc nào. Thêm ở khung trên rồi bật báo thức gốc (trên app Android) hoặc xuất <strong>.ics</strong> / <strong>Push</strong> nhé!</p>`;
 
     return `
       <div class="rem-page">
@@ -1796,11 +1998,32 @@
             ? `✅ <strong>App Android đã sẵn sàng!</strong> Mọi lịch nhắc bạn tạo/bật bên dưới đều tự động nạp vào <strong>báo thức gốc của Android</strong> — nổ banner trượt từ trên màn hình kèm tiếng &amp; rung giống Messenger/TikTok kể cả khi <strong>tắt hẳn app &amp; mất mạng</strong>!`
             : `Bấm <strong>📅 Thêm vào Lịch (.ics)</strong> để dùng Lịch điện thoại, <em>hoặc</em> cấu hình <strong>☁️ Push khi đóng hẳn web</strong> bên dưới để nhận banner kiểu Messenger/TikTok trực tiếp.`}
           <div class="rem-perm-row">
-            <div>${isNativeAndroid() ? `<span class="badge badge-ok">📱 Báo thức gốc Android đang bật</span>` : `${permBadge} <span class="small-muted">(báo thêm khi web đang mở nền)</span>`}</div>
+            <div>${isNativeAndroid() ? `<span class="badge badge-ok">📱 Báo thức gốc Android ${nativeVer ? `v${escapeHtml(nativeVer)}` : ""}</span>` : `${permBadge} <span class="small-muted">(báo thêm khi web đang mở nền)</span>`}</div>
             <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
               ${!isNativeAndroid() && perm === "default" ? `<button type="button" class="btn btn-sm btn-primary" id="btn-rem-perm">Bật TB trình duyệt</button>` : ""}
               ${isNativeAndroid() ? `<button type="button" class="btn btn-sm" id="btn-rem-exact-perm">Quyền báo đúng giờ</button>` : ""}
+              <button type="button" class="btn btn-sm" id="btn-rem-check-update">🔄 Cập nhật online</button>
               <button type="button" class="btn btn-sm" id="btn-rem-test-draft">🧪 Bắn thử ngay</button>
+            </div>
+          </div>
+        </div>
+
+        ${activeBrowserNag ? `
+          <div class="rem-active-nag">
+            <span>😠 Đang ở chế độ làm phiền (lần ${activeBrowserNag.step}/${activeBrowserNag.maxCount})</span>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-rem-stop-nag">Tôi đang học rồi! (Tắt)</button>
+          </div>
+        ` : ""}
+
+        <div class="card">
+          <div class="rem-sound-row">
+            <div style="min-width:0;">
+              <h3 class="section-title" style="margin:0;">🎵 Nhạc chuông thông báo tự thêm</h3>
+              <div class="rem-meta">Hiện tại: <span class="rem-sound-name">${customSoundName ? escapeHtml(customSoundName) : "Chuông mặc định của máy"}</span>${isNativeAndroid() ? " · phát kể cả khi đóng app" : " · phát khi trình duyệt mở"}</div>
+            </div>
+            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-primary" id="btn-rem-pick-sound">📁 Chọn file MP3/WAV</button>
+              ${customSoundName ? `<button type="button" class="btn btn-sm" id="btn-rem-clear-sound">Về mặc định</button>` : ""}
             </div>
           </div>
         </div>
@@ -1859,6 +2082,28 @@
             <div class="rem-presets">
               ${REMINDER_PRESETS.map((p, idx) => `<button type="button" class="rem-preset-chip" data-rem-preset="${idx}">${escapeHtml(p)}</button>`).join("")}
             </div>
+          </div>
+
+          <div class="rem-nag-box ${remDraft.nagEnabled ? "on" : ""}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+              <div>
+                <div style="font-size:0.86rem;font-weight:800;color:var(--text-strong);">😠 Chế độ thông báo liên tục làm phiền</div>
+                <div class="small-muted">Tự động bắn nhắc dồn dập cho tới khi bạn chịu mở app học (tự tắt khi vào app).</div>
+              </div>
+              <button type="button" class="rem-toggle-btn ${remDraft.nagEnabled ? "on" : ""}" id="btn-rem-draft-nag">${remDraft.nagEnabled ? "Đang bật" : "Đang tắt"}</button>
+            </div>
+            ${remDraft.nagEnabled ? `
+              <div class="rem-nag-opts">
+                <div class="rem-nag-row">
+                  <span>Nhắc lại sau:</span>
+                  ${[1, 2, 5, 10].map(m => `<button type="button" class="chip-btn ${remDraft.nagIntervalMin === m ? "active" : ""}" data-rem-nag-int="${m}">${m} phút</button>`).join("")}
+                </div>
+                <div class="rem-nag-row">
+                  <span>Tối đa:</span>
+                  ${[3, 5, 10, 20].map(c => `<button type="button" class="chip-btn ${remDraft.nagMaxCount === c ? "active" : ""}" data-rem-nag-max="${c}">${c} lần</button>`).join("")}
+                </div>
+              </div>
+            ` : ""}
           </div>
 
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.95rem;">
@@ -3636,6 +3881,34 @@
         }
         return;
       }
+      if (t.id === "btn-rem-check-update") { checkOnlineWebUpdate(); return; }
+      if (t.id === "btn-rem-stop-nag") { ackAllNags(false); return; }
+      if (t.id === "btn-rem-pick-sound") {
+        if (isNativeAndroid() && typeof window.AndroidNotify.pickSound === "function") {
+          try { window.AndroidNotify.pickSound(); } catch (_) {}
+        } else {
+          document.getElementById("rem-sound-input")?.click();
+        }
+        return;
+      }
+      if (t.id === "btn-rem-clear-sound") { clearCustomSoundPref(); return; }
+      if (t.id === "btn-rem-draft-nag") {
+        remDraft.nagEnabled = !remDraft.nagEnabled;
+        render();
+        return;
+      }
+      const nagIntBtn = t.closest("[data-rem-nag-int]");
+      if (nagIntBtn) {
+        remDraft.nagIntervalMin = Number(nagIntBtn.dataset.remNagInt) || 2;
+        render();
+        return;
+      }
+      const nagMaxBtn = t.closest("[data-rem-nag-max]");
+      if (nagMaxBtn) {
+        remDraft.nagMaxCount = Number(nagMaxBtn.dataset.remNagMax) || 5;
+        render();
+        return;
+      }
       if (t.id === "btn-push-enable") { enableWebPush(); return; }
       if (t.id === "btn-push-test") { sendTestWebPush(); return; }
       if (t.id === "btn-push-sync") { syncWebPushReminders(false); return; }
@@ -3681,6 +3954,9 @@
           subId: remDraft.subId || "",
           message: msg,
           enabled: true,
+          nagEnabled: !!remDraft.nagEnabled,
+          nagIntervalMin: Number(remDraft.nagIntervalMin) || 2,
+          nagMaxCount: Number(remDraft.nagMaxCount) || 5,
           lastFiredDate: ""
         });
         saveReminders();
@@ -3709,6 +3985,19 @@
       if (togBtn) {
         const r = studyReminders.find(x => x.id === togBtn.dataset.remToggle);
         if (r) { r.enabled = !r.enabled; saveReminders(); render(); }
+        return;
+      }
+      const nagTogBtn = t.closest("[data-rem-nag-toggle]");
+      if (nagTogBtn) {
+        const r = studyReminders.find(x => x.id === nagTogBtn.dataset.remNagToggle);
+        if (r) {
+          r.nagEnabled = !r.nagEnabled;
+          if (!r.nagIntervalMin) r.nagIntervalMin = 2;
+          if (!r.nagMaxCount) r.nagMaxCount = 5;
+          saveReminders();
+          render();
+          showToast(r.nagEnabled ? `Đã bật làm phiền (${r.nagIntervalMin}p × ${r.nagMaxCount} lần)!` : "Đã tắt chế độ làm phiền");
+        }
         return;
       }
       const testBtn = t.closest("[data-rem-test]");
@@ -4332,6 +4621,7 @@
       handleAppLeave();
     } else {
       countedAway = false;
+      ackAllNags(true);
       if (wipedOnReturn) {
         wipedOnReturn = false;
         stopExamTimer();
@@ -4871,7 +5161,14 @@
   // Boot
   applyThemePref(getThemePref());
   initMusicPlayer();
+  loadCustomSoundMeta();
+  document.getElementById("rem-sound-input")?.addEventListener("change", e => {
+    const f = e.target.files && e.target.files[0];
+    if (f) saveBrowserCustomSound(f);
+    e.target.value = "";
+  });
   syncNativeAndroidReminders();
+  ackAllNags(true);
   parseHash();
   render();
   if (wipedOnBoot) {

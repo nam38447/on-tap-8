@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=17" />
   <script>
     window.MathJax = {
       tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] },
@@ -72,6 +72,7 @@
   <aside id="music-drawer" class="music-drawer hidden" aria-label="Nhạc nền học tập"></aside>
   <audio id="bg-audio" preload="none"></audio>
   <input type="file" id="bg-file-input" accept="audio/*" multiple class="hidden" />
+  <input type="file" id="rem-sound-input" accept="audio/*" class="hidden" />
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -86,7 +87,7 @@
   <script src="subjects/gdcd-8.js?v=11"></script>
   <script src="music/tracks.js?v=3"></script>
 
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=20"></script>
   <script>
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
       window.addEventListener("load", function () {

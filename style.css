@@ -4087,3 +4087,76 @@ body {
   align-items: center;
   flex-wrap: wrap;
 }
+
+/* ==================== CUSTOM SOUND & NAG MODE ==================== */
+.rem-nag-box {
+  margin-top: 0.75rem;
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 0.85rem;
+  padding: 0.72rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.rem-nag-box.on {
+  border-color: var(--err-border);
+  background: var(--err-bg);
+}
+.rem-nag-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.rem-nag-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.rem-nag-row > span {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  min-width: 70px;
+}
+.rem-sound-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.rem-sound-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-strong);
+  word-break: break-word;
+}
+.rem-badge-nag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--err-bg);
+  color: var(--err-fg);
+  border: 1px solid var(--err-border);
+  margin-left: 5px;
+}
+.rem-active-nag {
+  background: var(--err-bg);
+  border: 1.5px solid var(--err-border);
+  border-radius: 0.85rem;
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  color: var(--err-fg);
+  font-weight: 700;
+  font-size: 0.86rem;
+}

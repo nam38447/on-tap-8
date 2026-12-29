@@ -1,4 +1,4 @@
-const CACHE_NAME = "on-tap-8-v3";
+const CACHE_NAME = "on-tap-8-v4";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -105,7 +105,7 @@ self.addEventListener("push", event => {
       badge: "icon.svg",
       tag: data.tag || "on-tap-8-push",
       renotify: true,
-      vibrate: [220, 120, 220],
+      vibrate: data.nag ? [260, 110, 260, 110, 260] : [220, 120, 220],
       data: { url: data.url || "./index.html" }
     })
   );
