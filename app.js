@@ -79,9 +79,59 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
+  const DEFAULT_EXAM_DATE = "2027-01-04";
+  const EXAM_SCHEDULE_EARLY = "28/12 – 31/12/2026: GDTC, Nghệ thuật (Mĩ thuật, Âm nhạc), HĐTN, GDĐP & Tiếng Anh (Speaking).";
+  const EXAM_SCHEDULE_HK1 = [
+    {
+      date: "2027-01-04",
+      dayLabel: "Thứ Hai · 04/01",
+      items: [
+        { subId: null, name: "Ngữ văn", duration: 90, gather: "07:15", handOut: "07:25", time: "07:30 – 09:00" },
+        { subId: "gdcd-8", name: "GDCD", duration: 45, gather: "09:15", handOut: "09:25", time: "09:30 – 10:15" }
+      ]
+    },
+    {
+      date: "2027-01-05",
+      dayLabel: "Thứ Ba · 05/01",
+      items: [
+        { subId: "toan-8", name: "Toán", duration: 90, gather: "07:15", handOut: "07:25", time: "07:30 – 09:00" },
+        { subId: "cong-nghe-8", name: "Công nghệ", duration: 45, gather: "09:15", handOut: "09:25", time: "09:30 – 10:15" }
+      ]
+    },
+    {
+      date: "2027-01-06",
+      dayLabel: "Thứ Tư · 06/01",
+      items: [
+        { subId: "su-dia-8", name: "Lịch sử & Địa lí", duration: 60, gather: "07:15", handOut: "07:25", time: "07:30 – 08:30" },
+        { subId: "tin-hoc-8", name: "Tin học", duration: 45, gather: "08:45", handOut: "08:55", time: "09:00 – 09:45" }
+      ]
+    },
+    {
+      date: "2027-01-07",
+      dayLabel: "Thứ Năm · 07/01",
+      items: [
+        { subId: "khtn-8", name: "Khoa học tự nhiên", duration: 60, gather: "07:15", handOut: "07:25", time: "07:30 – 08:30" },
+        { subId: "tieng-anh-8", name: "Tiếng Anh", duration: 60, gather: "08:45", handOut: "08:55", time: "09:00 – 10:00" }
+      ]
+    }
+  ];
+
+  function getSubjectExamInfo(subId) {
+    if (!subId) return null;
+    for (const day of EXAM_SCHEDULE_HK1) {
+      for (const it of day.items) {
+        if (it.subId === subId) {
+          const cd = getExamCountdownInfo(day.date);
+          return { date: day.date, dayLabel: day.dayLabel, ...it, diffDays: cd ? cd.diffDays : null, fmtDate: cd ? cd.fmt : day.date };
+        }
+      }
+    }
+    return null;
+  }
+
   function loadGoals() {
     const today = todayStr();
-    const base = { examDate: "", dailyGoal: 20, daily: { date: today, count: 0 } };
+    const base = { examDate: DEFAULT_EXAM_DATE, dailyGoal: 20, daily: { date: today, count: 0 } };
     try {
       const raw = localStorage.getItem(GOALS_KEY);
       if (!raw) return base;
@@ -89,7 +139,7 @@
       if (!p || typeof p !== "object") return base;
       const daily = (p.daily && p.daily.date === today) ? { date: today, count: Number(p.daily.count) || 0 } : { date: today, count: 0 };
       const goal = [10, 20, 30, 50].includes(Number(p.dailyGoal)) ? Number(p.dailyGoal) : 20;
-      const examDate = /^\d{4}-\d{2}-\d{2}$/.test(String(p.examDate || "")) ? String(p.examDate) : "";
+      const examDate = /^\d{4}-\d{2}-\d{2}$/.test(String(p.examDate || "")) ? String(p.examDate) : DEFAULT_EXAM_DATE;
       return { examDate, dailyGoal: goal, daily };
     } catch (_) {
       return base;
@@ -586,13 +636,13 @@
   let quizSummaryOpen = false;
 
   const EXAM_DEFAULTS = {
-    "cong-nghe-8":  { count: 28, minutes: 20, presets: [15, 28, 40] },
-    "toan-8":       { count: 20, minutes: 30, presets: [12, 20, 30] },
-    "su-dia-8":     { count: 24, minutes: 15, presets: [12, 18, 24] },
-    "tin-hoc-8":    { count: 24, minutes: 15, presets: [12, 18, 24] },
-    "khtn-8":       { count: 28, minutes: 25, presets: [15, 28, 40] },
-    "tieng-anh-8":  { count: 32, minutes: 30, presets: [20, 32, 40] },
-    "gdcd-8":       { count: 28, minutes: 20, presets: [15, 28, 40] }
+    "cong-nghe-8":  { count: 28, minutes: 45, presets: [15, 28, 40] },
+    "toan-8":       { count: 20, minutes: 90, presets: [12, 20, 30] },
+    "su-dia-8":     { count: 24, minutes: 60, presets: [12, 18, 24] },
+    "tin-hoc-8":    { count: 24, minutes: 45, presets: [12, 18, 24] },
+    "khtn-8":       { count: 28, minutes: 60, presets: [15, 28, 40] },
+    "tieng-anh-8":  { count: 32, minutes: 60, presets: [20, 32, 40] },
+    "gdcd-8":       { count: 28, minutes: 45, presets: [15, 28, 40] }
   };
   let examSetupBySub = {};
   let examState = null; // { subId, ids, optOrders, index, answers, totalSec, secLeft, elapsedSec, untimed, finished, timerId }
@@ -1801,6 +1851,19 @@
       const accent = sub.accent || "#4f46e5";
       const rgb = hexToRgb(accent);
       const ringColor = pct === 100 ? "#10b981" : accent;
+      const exInfo = getSubjectExamInfo(sub.id);
+      let exPill = "";
+      if (exInfo) {
+        const shortDate = exInfo.fmtDate.slice(0, 5);
+        let cls = "sub-exam-pill";
+        let txt = `Thi ${shortDate}`;
+        if (exInfo.diffDays === 0) { cls += " urgent"; txt = `🔥 Hôm nay thi (${exInfo.time.slice(0, 5)})`; }
+        else if (exInfo.diffDays === 1) { cls += " urgent"; txt = `🔥 Ngày mai thi (${shortDate})`; }
+        else if (exInfo.diffDays > 1 && exInfo.diffDays <= 4) { cls += " soon"; txt = `⏳ Thi ${shortDate} · còn ${exInfo.diffDays} ngày`; }
+        else if (exInfo.diffDays > 4) { txt = `📅 Thi ${shortDate} · còn ${exInfo.diffDays} ngày`; }
+        else if (exInfo.diffDays < 0) { cls += " done"; txt = `✓ Đã thi (${shortDate})`; }
+        exPill = `<span class="${cls}">${escapeHtml(txt)}</span>`;
+      }
       return `
         <button class="subject-card" data-open-sub="${escapeHtml(sub.id)}" style="--sub-accent:${escapeHtml(accent)}; --sub-rgb:${rgb}; --card-i:${i};">
           <div class="subject-card-top">
@@ -1809,6 +1872,7 @@
               <div style="min-width:0;">
                 <h3 class="subject-name">${escapeHtml(sub.title)}</h3>
                 <p class="subject-desc">${escapeHtml(sub.term || "Đang ôn tập")}</p>
+                ${exPill}
               </div>
             </div>
             ${ringSvg(pct, 46, 4.5, ringColor)}
@@ -1884,10 +1948,66 @@
       </div>
       <div id="search-results-slot">${searchResultsHtml}</div>
 
+      ${renderExamScheduleCard()}
+
       <div class="section-heading">
         <h3 class="section-title">Môn đã sẵn sàng (${SUBJECTS.length})</h3>
       </div>
       <div class="subject-grid">${activeCards}</div>
+    `;
+  }
+
+  function renderExamScheduleCard() {
+    const daysHtml = EXAM_SCHEDULE_HK1.map(day => {
+      const cd = getExamCountdownInfo(day.date);
+      const d = cd ? cd.diffDays : 99;
+      let boxCls = "sched-day-box";
+      let pillCls = "sched-cd-pill";
+      let pillTxt = "";
+      if (d < 0) { boxCls += " done"; pillCls += " done"; pillTxt = "✓ Đã thi"; }
+      else if (d === 0) { boxCls += " today"; pillCls += " urgent"; pillTxt = "Hôm nay!"; }
+      else if (d === 1) { boxCls += " soon"; pillCls += " urgent"; pillTxt = "Ngày mai"; }
+      else if (d <= 3) { boxCls += " soon"; pillCls += " soon"; pillTxt = `Còn ${d} ngày`; }
+      else { pillTxt = `Còn ${d} ngày`; }
+
+      const itemsHtml = day.items.map(it => {
+        const inner = `
+          <div style="min-width:0;">
+            <div class="sched-item-name">${escapeHtml(it.name)}${!it.subId ? ` <span class="small-muted" style="font-weight:500;">(chưa có đề)</span>` : ""}</div>
+            <div class="sched-item-meta">Làm bài <strong>${escapeHtml(it.time)}</strong> · Tập trung ${escapeHtml(it.gather)} · Phát đề ${escapeHtml(it.handOut)}</div>
+          </div>
+          <span class="sched-dur">${it.duration}p</span>
+        `;
+        return it.subId
+          ? `<button type="button" class="sched-item" data-open-sub="${escapeHtml(it.subId)}">${inner}</button>`
+          : `<div class="sched-item">${inner}</div>`;
+      }).join("");
+
+      return `
+        <div class="${boxCls}">
+          <div class="sched-day-head">
+            <span>${escapeHtml(day.dayLabel)}</span>
+            <span class="${pillCls}">${escapeHtml(pillTxt)}</span>
+          </div>
+          ${itemsHtml}
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <details class="sched-card" open>
+        <summary class="sched-summary">
+          <div class="sched-summary-left">
+            <span class="sched-title">📋 Lịch kiểm tra cuối HK1 — Khối 8 (Buổi sáng)</span>
+            <span class="sched-sub">Trường THCS và THPT Kiến Văn · 04/01 – 07/01/2027 (chạm môn để ôn ngay)</span>
+          </div>
+          <span class="sched-caret">Thu / Mở</span>
+        </summary>
+        <div class="sched-body">
+          <div class="sched-early"><strong>Đợt sớm:</strong> ${escapeHtml(EXAM_SCHEDULE_EARLY)}</div>
+          <div class="sched-days">${daysHtml}</div>
+        </div>
+      </details>
     `;
   }
 
@@ -2302,6 +2422,13 @@
           <div style="min-width:0;">
             <h2 class="overview-title">${escapeHtml(sub.title)} · ${escapeHtml(sub.term || "Cuối kì 1")}</h2>
             <p class="overview-desc">${escapeHtml(sub.description || "Tổng hợp mẹo nhớ, trắc nghiệm và tự luận trọng tâm.")}</p>
+            ${(() => {
+              const ex = getSubjectExamInfo(sub.id);
+              if (!ex) return "";
+              const cls = ex.diffDays === 0 || ex.diffDays === 1 ? "urgent" : (ex.diffDays > 1 && ex.diffDays <= 4 ? "soon" : (ex.diffDays < 0 ? "done" : ""));
+              const tail = ex.diffDays === 0 ? "Hôm nay thi!" : ex.diffDays === 1 ? "Ngày mai thi!" : ex.diffDays > 1 ? `còn ${ex.diffDays} ngày` : "đã thi";
+              return `<div style="margin-top:6px;"><span class="sub-exam-pill ${cls}">📅 Lịch thi: ${escapeHtml(ex.dayLabel)} (${escapeHtml(ex.time)} · ${ex.duration}p) — ${escapeHtml(tail)}</span></div>`;
+            })()}
           </div>
         </div>
         ${ringSvg(pct, 58, 5.5, pct === 100 ? "#10b981" : "var(--cur-accent)")}
@@ -2498,16 +2625,17 @@
     const presets = [...new Set(def.presets.filter(n => n >= 4 && n < poolLen))];
     if (poolLen >= 4 && !presets.includes(def.count) && def.count < poolLen) presets.push(def.count);
     presets.sort((a, b) => a - b);
-    const timePresets = [10, 15, 20, 30, 45, 0];
+    const timePresets = [15, 30, 45, 60, 90, 0];
     const timeLabel = cfg.minutes === 0 ? "Không giới hạn giờ" : `${cfg.minutes} phút`;
     const last = st.lastExam;
+    const exInfo = getSubjectExamInfo(sub.id);
 
     return `
       <div class="card exam-setup-card">
         <div class="exam-setup-head">
           <div>
             <h2>⏱ Phòng thi thử ${escapeHtml(sub.title)}</h2>
-            <p>Cấu hình đề thi riêng cho môn học — mặc định <strong>${def.count} câu / ${def.minutes} phút</strong>.</p>
+            <p>Cấu hình đề thi riêng cho môn học — mặc định <strong>${def.count} câu / ${def.minutes} phút</strong>${exInfo ? ` (khớp giờ thi thật: ${escapeHtml(exInfo.dayLabel)}, ${escapeHtml(exInfo.time)})` : ""}.</p>
           </div>
           ${last ? `<span class="exam-last-pill">Lần gần nhất: ${Number(last.score).toFixed(1)}/10 (${last.right}/${last.total})</span>` : `<span class="badge">Chế độ kiểm tra</span>`}
         </div>
