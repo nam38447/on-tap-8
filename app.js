@@ -3,6 +3,7 @@
   const PLANNED = window.PLANNED_SUBJECTS || [];
   const STORE_KEY = "on_tap_8_hub_v1";
   const LEGACY_KEY = "on_tap_su_dia_8_v1";
+  const THEME_KEY = "on_tap_8_theme_v1";
   const MAX_EXITS = 3;
   const MAX_REMINDER_SHOWS = 3;
   const REMINDER_COOLDOWN_MS = 28000;
@@ -17,7 +18,59 @@
   let lastBannerAt = Date.now();
   let bannerHideTimer = null;
 
-  const isDark = () => window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  function getThemePref() {
+    try {
+      const t = localStorage.getItem(THEME_KEY);
+      if (t === "light" || t === "dark") return t;
+    } catch (_) {}
+    return "auto";
+  }
+
+  function applyThemePref(pref) {
+    const root = document.documentElement;
+    if (pref === "light" || pref === "dark") root.dataset.theme = pref;
+    else delete root.dataset.theme;
+    const mc = document.querySelector && document.querySelector('meta[name="theme-color"]');
+    if (mc && mc.setAttribute) {
+      mc.setAttribute("content", isDark() ? "#312e81" : "#4338ca");
+    }
+  }
+
+  function cycleThemePref() {
+    const order = ["auto", "light", "dark"];
+    const next = order[(order.indexOf(getThemePref()) + 1) % order.length];
+    try { localStorage.setItem(THEME_KEY, next); } catch (_) {}
+    applyThemePref(next);
+    const label = next === "light" ? "Sáng" : next === "dark" ? "Tối" : "Tự động";
+    render();
+    showToast(`Giao diện: ${label}`);
+  }
+
+  function themeBtnMeta(pref) {
+    if (pref === "light") {
+      return {
+        title: "Nền Sáng (chạm đổi)",
+        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`
+      };
+    }
+    if (pref === "dark") {
+      return {
+        title: "Nền Tối (chạm đổi)",
+        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z"/></svg>`
+      };
+    }
+    return {
+      title: "Nền Tự động (chạm đổi)",
+      svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg>`
+    };
+  }
+
+  const isDark = () => {
+    const t = document.documentElement && document.documentElement.dataset && document.documentElement.dataset.theme;
+    if (t === "dark") return true;
+    if (t === "light") return false;
+    return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  };
 
   function todayStr() {
     const d = new Date();
@@ -29,7 +82,100 @@
   }
 
   function freshState() {
-    return { subjects: {}, streak: { lastDate: "", count: 0 }, reminders: {}, exitCount: 0 };
+    return { subjects: {}, streak: { lastDate: "", count: 0 }, reminders: {}, exitCount: 0, lastStudy: null };
+  }
+
+  function touchLastStudy(subId, tab) {
+    if (!subId) return;
+    state.lastStudy = { subId, tab: tab || "overview", ts: Date.now() };
+  }
+
+  function applySubjectAccent(sub) {
+    const st = document.documentElement && document.documentElement.style;
+    if (!st || !st.setProperty) return;
+    const accent = (sub && sub.accent) ? sub.accent : "#4f46e5";
+    st.setProperty("--cur-accent", accent);
+    st.setProperty("--cur-rgb", hexToRgb(accent));
+  }
+
+  function ringSvg(pct, size = 46, stroke = 4.5, color = "var(--sub-accent)", innerHtml = null) {
+    const p = Math.max(0, Math.min(100, Number(pct) || 0));
+    const r = (size - stroke) / 2;
+    const c = 2 * Math.PI * r;
+    const offset = c * (1 - p / 100);
+    const body = innerHtml !== null ? innerHtml : `<span style="font-size:${Math.round(size * 0.25)}px;">${Math.round(p)}%</span>`;
+    return `<span class="ring-wrap" style="width:${size}px;height:${size}px;">
+      <svg class="ring-svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+        <circle class="ring-bg" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}"></circle>
+        <circle class="ring-fg" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}" stroke="${color}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"></circle>
+      </svg>
+      <span class="ring-txt">${body}</span>
+    </span>`;
+  }
+
+  function launchConfetti() {
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const layer = document.getElementById("confetti-layer");
+    if (!layer) return;
+    layer.innerHTML = "";
+    const colors = ["#4f46e5", "#10b981", "#fbbf24", "#f43f5e", "#38bdf8", "#a855f7"];
+    for (let i = 0; i < 36; i++) {
+      const piece = document.createElement("span");
+      piece.className = "confetti-piece";
+      const left = Math.random() * 100;
+      const delay = Math.random() * 0.45;
+      const dur = 1.8 + Math.random() * 0.9;
+      const drift = (Math.random() - 0.5) * 140;
+      const rot = (Math.random() > 0.5 ? 1 : -1) * (360 + Math.random() * 360);
+      piece.style.cssText = `left:${left.toFixed(1)}%;background:${colors[i % colors.length]};--delay:${delay.toFixed(2)}s;--dur:${dur.toFixed(2)}s;--drift:${drift.toFixed(0)}px;--rot:${rot.toFixed(0)}deg;`;
+      layer.appendChild(piece);
+    }
+    clearTimeout(launchConfetti._t);
+    launchConfetti._t = setTimeout(() => { layer.innerHTML = ""; }, 3200);
+  }
+
+  function renderScoreSummary(scoreNum, total, right, wrong, subTitle, subText, actionsHtml) {
+    const scoreStr = Number(scoreNum).toFixed(1);
+    const pct = total > 0 ? (right / total) * 100 : 0;
+    const skipped = Math.max(0, total - right - wrong);
+    const skipPct = total > 0 ? (skipped / total) * 100 : 0;
+    const errPct = total > 0 ? (wrong / total) * 100 : 0;
+    const ringColor = Number(scoreNum) >= 8 ? "#10b981" : Number(scoreNum) >= 6.5 ? "#6366f1" : "#f59e0b";
+    const emoji = Number(scoreNum) >= 8.5 ? "🏆" : Number(scoreNum) >= 6.5 ? "🎉" : "💪";
+    const cheer = Number(scoreNum) >= 8.5
+      ? "Xuất sắc quá! Giữ vững phong độ này nhé!"
+      : Number(scoreNum) >= 6.5
+        ? "Khá tốt! Xem lại vài câu sai là lên điểm cao ngay!"
+        : "Cố lên! Bấm ‘Chỉ làm lại câu sai’ để nắm chắc bài hơn.";
+    const gauge = ringSvg(pct, 120, 10, ringColor, `<span class="score-big">${scoreStr}</span><span class="score-denom">/ 10 điểm</span>`);
+    return `
+      <div class="summary-card">
+        <div class="score-gauge-wrap">
+          ${gauge}
+          <span class="score-gauge-emoji" aria-hidden="true">${emoji}</span>
+        </div>
+        <h2>${subTitle}</h2>
+        <p class="sum-sub">${subText || cheer}</p>
+        <div class="sum-grid">
+          <div class="sum-box"><div class="sum-lbl">Độ chính xác</div><div class="sum-val">${Math.round(pct)}%</div></div>
+          <div class="sum-box ok"><div class="sum-lbl">Số câu đúng</div><div class="sum-val">${right}</div></div>
+          <div class="sum-box err"><div class="sum-lbl">Số câu sai</div><div class="sum-val">${wrong}</div></div>
+        </div>
+        <div class="acc-bar-wrap">
+          <div class="acc-bar">
+            <div class="acc-seg-ok" style="width:${pct.toFixed(1)}%"></div>
+            <div class="acc-seg-skip" style="width:${skipPct.toFixed(1)}%"></div>
+            <div class="acc-seg-err" style="width:${errPct.toFixed(1)}%"></div>
+          </div>
+          <div class="acc-meta">
+            <span>Đúng ${right}</span>
+            ${skipped > 0 ? `<span>Bỏ trống ${skipped}</span>` : ""}
+            <span>Sai ${wrong}</span>
+          </div>
+        </div>
+        <div class="sum-actions">${actionsHtml}</div>
+      </div>
+    `;
   }
 
   function hasSavedProgress(s) {
@@ -330,6 +476,7 @@
   let examState = null; // { subId, ids, index, answers, secLeft, finished, timerId }
   let clozeHidden = true;
   let confirmReset = false;
+  let pendingQuizPreset = null; // { subId, filter?, qid? }
 
   function stopExamTimer() {
     if (examState && examState.timerId) {
@@ -369,6 +516,7 @@
     const tabs = getAvailableTabs(sub).map(t => t.id);
     currentSubId = sub.id;
     activeTab = tabs.includes(tab) ? tab : "overview";
+    touchLastStudy(sub.id, activeTab);
     resetPerSubjectFilters(sub);
   }
 
@@ -398,6 +546,17 @@
     quizOrder = (sub.mcq || []).map(q => q.id);
     quizIndex = 0;
     confirmReset = false;
+    if (pendingQuizPreset && pendingQuizPreset.subId === sub.id) {
+      const pre = pendingQuizPreset;
+      pendingQuizPreset = null;
+      if (pre.filter === "wrong") {
+        quizFilter = "wrong";
+        quizOrder = getFilteredMcqIds(sub);
+      } else if (pre.qid) {
+        const pos = quizOrder.indexOf(pre.qid);
+        if (pos >= 0) quizIndex = pos;
+      }
+    }
   }
 
   function escapeHtml(s) {
@@ -475,10 +634,15 @@
     document.body.removeChild(ta);
   }
 
-  // Header renderer (exact Indigo-600 reference style)
+  // Header renderer (gradient + glass + theme toggle + SVG icons)
   function renderHeader() {
     const header = document.getElementById("app-header");
     const sub = getCurrentSubject();
+    applySubjectAccent(sub);
+    const themeMeta = themeBtnMeta(getThemePref());
+    const shareSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51 15.42 17.49M15.41 6.51 8.59 10.49"/></svg>`;
+    const themeBtn = `<button type="button" class="hdr-btn hdr-btn-ghost hdr-btn-icon" id="btn-hdr-theme" aria-label="${escapeHtml(themeMeta.title)}" title="${escapeHtml(themeMeta.title)}">${themeMeta.svg}</button>`;
+    const shareBtn = `<button type="button" class="hdr-btn hdr-btn-ghost" id="btn-hdr-share" aria-label="Chia sẻ">${shareSvg}<span class="hdr-share-lbl">Chia sẻ</span></button>`;
 
     if (!sub) {
       let totalAll = 0;
@@ -503,7 +667,8 @@
           </div>
           <div class="header-actions">
             ${streak > 0 ? `<span class="hdr-streak" title="Chuỗi ngày học liên tiếp">🔥 ${streak}</span>` : ""}
-            <button type="button" class="hdr-btn hdr-btn-ghost" id="btn-hdr-share">Chia sẻ</button>
+            ${themeBtn}
+            ${shareBtn}
             <button type="button" class="hdr-btn hdr-btn-amber" id="btn-hdr-reset">Làm lại</button>
           </div>
         </div>
@@ -527,7 +692,8 @@
           </div>
         </div>
         <div class="header-actions">
-          <button type="button" class="hdr-btn hdr-btn-ghost" id="btn-hdr-share">Chia sẻ</button>
+          ${themeBtn}
+          ${shareBtn}
           <button type="button" class="hdr-btn hdr-btn-amber" id="btn-hdr-reset">Làm lại</button>
         </div>
       </div>
@@ -538,6 +704,33 @@
       </div>
       <div class="header-progress"><div class="header-progress-fill" style="width:${pct}%"></div></div>
     `;
+  }
+
+  function renderBottomNav() {
+    const nav = document.getElementById("bottom-nav");
+    if (!nav) return;
+    const sub = getCurrentSubject();
+    if (!sub || (examState && examState.subId === sub.id)) {
+      nav.classList.add("hidden");
+      nav.innerHTML = "";
+      document.body.classList.remove("has-bottom-nav");
+      return;
+    }
+    const meta = {
+      overview: { short: "Mẹo nhớ", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.74c.58.4 1 1.07 1 1.78V17h6v-.48c0-.71.42-1.38 1-1.78A7 7 0 0 0 12 2Z"/></svg>` },
+      audio: { short: "Nghe", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3ZM3 19a2 2 0 0 0 2 2h1v-6H3Z"/></svg>` },
+      flashcards: { short: "Thẻ", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="14" rx="2.5"/><path d="M7 6V4.5A2 2 0 0 1 9 2.5h6a2 2 0 0 1 2 2V6"/></svg>` },
+      mcq: { short: "Trắc ngh.", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>` },
+      tf: { short: "Đ/S", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h6M4 17h6M14 7l6 0M14 14l2 2 4-4"/></svg>` },
+      essay: { short: "Tự luận", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>` }
+    };
+    const tabs = getAvailableTabs(sub);
+    nav.innerHTML = tabs.map(t => {
+      const m = meta[t.id] || { short: t.label, svg: "" };
+      return `<button type="button" class="bnav-btn ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}" aria-label="${escapeHtml(t.label)}">${m.svg}<span>${escapeHtml(m.short)}</span></button>`;
+    }).join("");
+    nav.classList.remove("hidden");
+    document.body.classList.add("has-bottom-nav");
   }
 
   // Global search
@@ -591,6 +784,9 @@
     let mcqAll = 0;
     let tfAll = 0;
     let esAll = 0;
+    let totalWrong = 0;
+    let worstWrongSub = null;
+    let worstWrongCount = 0;
     SUBJECTS.forEach(s => {
       const st = getSubjectStats(s);
       totalAll += st.total;
@@ -598,15 +794,64 @@
       mcqAll += st.mcqTotal;
       tfAll += st.tfTotal;
       esAll += st.esTotal;
+      const wc = (s.mcq || []).filter(q => getSubState(s.id).wrongMcq[q.id]).length;
+      totalWrong += wc;
+      if (wc > worstWrongCount) { worstWrongCount = wc; worstWrongSub = s; }
     });
     const overallPct = totalAll ? Math.round((masteredAll / totalAll) * 100) : 0;
     const streak = state.streak && state.streak.count ? state.streak.count : 0;
+
+    let continueSub = null;
+    let continueTab = "overview";
+    if (state.lastStudy && SUBJECTS.some(s => s.id === state.lastStudy.subId)) {
+      continueSub = SUBJECTS.find(s => s.id === state.lastStudy.subId);
+      const avail = getAvailableTabs(continueSub).map(t => t.id);
+      continueTab = avail.includes(state.lastStudy.tab) ? state.lastStudy.tab : "overview";
+    } else {
+      const inProgress = SUBJECTS.map(s => ({ s, st: getSubjectStats(s) }))
+        .filter(x => x.st.mastered > 0 && x.st.mastered < x.st.total)
+        .sort((a, b) => b.st.mastered - a.st.mastered);
+      if (inProgress.length) { continueSub = inProgress[0].s; continueTab = "mcq"; }
+    }
+    const tabNames = { overview: "Mẹo nhớ", audio: "Nghe & Nói", flashcards: "Flashcard", mcq: "Trắc nghiệm", tf: "Đúng / Sai", essay: "Ngắn & Tự luận" };
+    const continueHtml = continueSub ? (() => {
+      const cst = getSubjectStats(continueSub);
+      const cacc = continueSub.accent || "#4f46e5";
+      return `
+        <button type="button" class="continue-card" data-continue-sub="${escapeHtml(continueSub.id)}" data-continue-tab="${escapeHtml(continueTab)}" style="--sub-accent:${escapeHtml(cacc)}; --sub-rgb:${hexToRgb(cacc)};">
+          <div class="continue-left">
+            <div class="subject-icon">${escapeHtml(continueSub.icon || "📘")}</div>
+            <div style="min-width:0;">
+              <div class="continue-kicker">Tiếp tục học</div>
+              <div class="continue-title">${escapeHtml(continueSub.title)}</div>
+              <div class="continue-sub">${escapeHtml(tabNames[continueTab] || "Ôn tập")} • Đã thuộc ${cst.mastered}/${cst.total}</div>
+            </div>
+          </div>
+          <span class="continue-go">Học tiếp →</span>
+        </button>`;
+    })() : "";
+    const wrongQuickHtml = totalWrong > 0 && worstWrongSub ? `
+      <button type="button" class="continue-card wrong-quick-card" data-review-wrong="${escapeHtml(worstWrongSub.id)}">
+        <div class="continue-left">
+          <div class="subject-icon" style="--sub-rgb:244, 63, 94;">⚡</div>
+          <div style="min-width:0;">
+            <div class="continue-kicker">Cần ôn lại</div>
+            <div class="continue-title">${totalWrong} câu từng làm sai</div>
+            <div class="continue-sub">Nhiều nhất: ${escapeHtml(worstWrongSub.title)} (${worstWrongCount} câu)</div>
+          </div>
+        </div>
+        <span class="continue-go">Ôn ngay →</span>
+      </button>` : "";
+    const stripHtml = (continueHtml || wrongQuickHtml)
+      ? `<div class="continue-strip ${continueHtml && wrongQuickHtml ? "has-both" : ""}">${continueHtml}${wrongQuickHtml}</div>`
+      : "";
 
     const activeCards = SUBJECTS.map((sub, i) => {
       const st = getSubjectStats(sub);
       const pct = st.total ? Math.round((st.mastered / st.total) * 100) : 0;
       const accent = sub.accent || "#4f46e5";
       const rgb = hexToRgb(accent);
+      const ringColor = pct === 100 ? "#10b981" : accent;
       return `
         <button class="subject-card" data-open-sub="${escapeHtml(sub.id)}" style="--sub-accent:${escapeHtml(accent)}; --sub-rgb:${rgb}; --card-i:${i};">
           <div class="subject-card-top">
@@ -617,7 +862,7 @@
                 <p class="subject-desc">${escapeHtml(sub.term || "Đang ôn tập")}</p>
               </div>
             </div>
-            <span class="badge subject-pct ${pct === 100 ? "badge-ok" : ""}">${pct}%</span>
+            ${ringSvg(pct, 46, 4.5, ringColor)}
           </div>
           <div class="subject-counts">
             ${st.audioTotal ? `<span class="mini-chip">🎧 ${st.audioTotal} MP3</span>` : ""}
@@ -700,6 +945,7 @@
         </div>
       </section>
       ${renderTempSavePill()}
+      ${stripHtml}
 
       <div class="search-wrap">
         <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -739,6 +985,7 @@
   // Subject views
   function renderOverview(sub) {
     const st = getSubjectStats(sub);
+    const pct = st.total ? Math.round((st.mastered / st.total) * 100) : 0;
     const clustersHtml = (sub.clusters || []).map(cl => `
       <div class="cluster-box">
         <h4>${tagBadge(sub, cl.subject)} ${escapeHtml(cl.title)}</h4>
@@ -749,6 +996,17 @@
     return `
       ${sub.notice ? `<div class="notice">${sub.notice}</div>` : ""}
       ${renderTempSavePill()}
+
+      <div class="overview-banner">
+        <div class="overview-banner-left">
+          <div class="overview-icon">${escapeHtml(sub.icon || "📘")}</div>
+          <div style="min-width:0;">
+            <h2 class="overview-title">${escapeHtml(sub.title)} · ${escapeHtml(sub.term || "Cuối kì 1")}</h2>
+            <p class="overview-desc">${escapeHtml(sub.description || "Tổng hợp mẹo nhớ, trắc nghiệm và tự luận trọng tâm.")}</p>
+          </div>
+        </div>
+        ${ringSvg(pct, 58, 5.5, pct === 100 ? "#10b981" : "var(--cur-accent)")}
+      </div>
 
       <div class="stats-grid">
         <div class="stat-box">
@@ -766,20 +1024,22 @@
       </div>
 
       <div class="card">
-        <h3 class="section-title" style="margin-bottom:6px;">Lộ trình học thuộc nhanh (3 bước)</h3>
-        <div class="plan-step">
-          <div class="step-num">1</div>
-          <div><strong>Đọc cụm từ khóa (10 phút):</strong> Nắm các cụm kiến thức bên dưới để não tạo “móc treo” thay vì học rời rạc.</div>
+        <h3 class="section-title" style="margin-bottom:12px;">Lộ trình học thuộc nhanh (3 bước)</h3>
+        <div class="plan-timeline">
+          <div class="plan-step">
+            <div class="step-num">1</div>
+            <div><strong>Đọc cụm từ khóa (10 phút):</strong> Nắm các cụm kiến thức bên dưới để não tạo “móc treo” thay vì học rời rạc.</div>
+          </div>
+          <div class="plan-step">
+            <div class="step-num">2</div>
+            <div><strong>Lật Flashcard &amp; Quiz trộn (15 phút):</strong> Chỉ bấm “Đã thuộc” khi tự nhẩm ra trước khi lật; quét lại mục <em>Câu sai</em>.</div>
+          </div>
+          <div class="plan-step">
+            <div class="step-num">3</div>
+            <div><strong>Che từ khóa Tự luận &amp; Thi thử (10 phút):</strong> Nhớ công thức viết tắt, chạm mở từng ô từ khóa, rồi bấm Thi thử bấm giờ để chốt bài.</div>
+          </div>
         </div>
-        <div class="plan-step">
-          <div class="step-num">2</div>
-          <div><strong>Lật Flashcard &amp; Quiz trộn (15 phút):</strong> Chỉ bấm “Đã thuộc” khi tự nhẩm ra trước khi lật; quét lại mục <em>Câu sai</em>.</div>
-        </div>
-        <div class="plan-step">
-          <div class="step-num">3</div>
-          <div><strong>Che từ khóa Tự luận &amp; Thi thử (10 phút):</strong> Nhớ công thức viết tắt, chạm mở từng ô từ khóa, rồi bấm Thi thử bấm giờ để chốt bài.</div>
-        </div>
-        <div style="display:flex; gap:8px; margin-top:12px; flex-wrap:wrap;">
+        <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
           ${st.audioTotal ? `<button class="btn btn-primary" data-jump="audio">🎧 Nghe &amp; Nói (${st.audioTotal} MP3)</button>` : ""}
           <button class="btn ${st.audioTotal ? "" : "btn-primary"}" data-jump="flashcards">Bắt đầu Flashcard</button>
           ${st.mcqTotal >= 4 ? `<button class="btn" id="btn-start-exam">⏱ Thi thử nhanh (${Math.min(10, st.mcqTotal)} câu)</button>` : ""}
@@ -856,6 +1116,7 @@
         <span>Thẻ <strong>${fcIndex + 1}</strong> / ${fcOrder.length}</span>
         <span>${isMastered ? `<span class="badge badge-ok">Đã thuộc</span>` : `<span class="badge badge-warn">Đang học</span>`}</span>
       </div>
+      <div class="fc-progress"><div class="fc-progress-fill" style="width:${Math.round(((fcIndex + 1) / fcOrder.length) * 100)}%"></div></div>
 
       <div class="fc-scene">
         <div class="fc-card ${fcFlipped ? "flipped" : ""}" id="fc-card">
@@ -888,6 +1149,12 @@
         <button class="btn" id="btn-fc-prev" ${fcOrder.length <= 1 ? "disabled" : ""}>← Thẻ trước</button>
         <button class="btn" id="btn-fc-flip">${fcFlipped ? "Xem câu hỏi" : "Lật đáp án"}</button>
         <button class="btn" id="btn-fc-next" ${fcOrder.length <= 1 ? "disabled" : ""}>Thẻ sau →</button>
+      </div>
+      <div class="fc-kbd">
+        <span><kbd>Space</kbd> Lật thẻ</span>
+        <span><kbd>←</kbd> <kbd>→</kbd> Chuyển thẻ</span>
+        <span><kbd>1</kbd> Chưa thuộc</span>
+        <span><kbd>2</kbd> Đã thuộc</span>
       </div>
     `;
   }
@@ -977,25 +1244,21 @@
           </div>
         `;
       }).join("");
-      const score10 = ((right / examState.ids.length) * 10).toFixed(1);
-      const emoji = Number(score10) >= 8.5 ? "🏆" : Number(score10) >= 6.5 ? "🎉" : "💪";
+      const scoreNum = (right / examState.ids.length) * 10;
+      const summaryHtml = renderScoreSummary(
+        scoreNum,
+        examState.ids.length,
+        right,
+        wrong,
+        "Hoàn thành bài thi thử!",
+        `Còn lại ${formatTime(examState.secLeft)} • Kết quả lượt làm bài của bạn.`,
+        `<button type="button" class="btn btn-primary" id="btn-start-exam">Thi lại bộ mới</button>
+         <button type="button" class="btn" id="btn-exit-exam">Xem lại ôn tập</button>`
+      );
       return `
         <div class="quiz-layout">
           <section class="quiz-main">
-            <div class="summary-card">
-              <div class="summary-emoji">${emoji}</div>
-              <h2>Hoàn thành bài thi thử!</h2>
-              <p class="sum-sub">Còn lại ${formatTime(examState.secLeft)} • Kết quả lượt làm bài của bạn.</p>
-              <div class="sum-grid">
-                <div class="sum-box"><div class="sum-lbl">Điểm (thang 10)</div><div class="sum-val">${score10}</div></div>
-                <div class="sum-box ok"><div class="sum-lbl">Số câu đúng</div><div class="sum-val">${right}</div></div>
-                <div class="sum-box err"><div class="sum-lbl">Số câu sai</div><div class="sum-val">${wrong}</div></div>
-              </div>
-              <div class="sum-actions">
-                <button type="button" class="btn btn-primary" id="btn-start-exam">Thi lại bộ mới</button>
-                <button type="button" class="btn" id="btn-exit-exam">Xem lại ôn tập</button>
-              </div>
-            </div>
+            ${summaryHtml}
             <div class="card">
               <h3 class="section-title" style="margin-bottom:0.75rem;">Chi tiết bài làm</h3>
               ${reviewRows}
@@ -1131,8 +1394,18 @@
 
     if (quizSummaryOpen) {
       const total = quizOrder.length;
-      const score = total > 0 ? ((correctInSet / total) * 10).toFixed(1) : "0.0";
-      const emoji = Number(score) >= 8.5 ? "🏆" : Number(score) >= 6.5 ? "🎉" : "💪";
+      const scoreNum = total > 0 ? (correctInSet / total) * 10 : 0;
+      const summaryHtml = renderScoreSummary(
+        scoreNum,
+        total,
+        correctInSet,
+        wrongInSet,
+        "Hoàn thành bài ôn tập!",
+        null,
+        `<button type="button" class="btn btn-primary" id="btn-qz-clear">Làm lại toàn bộ ${total} câu</button>
+         ${wrongCount > 0 ? `<button type="button" class="btn btn-amber" id="btn-qz-retry-wrong">Chỉ làm lại câu sai (${wrongCount})</button>` : ""}
+         <button type="button" class="btn" id="btn-qz-back">Xem lại bài làm</button>`
+      );
       return `
         <div class="quiz-layout">
           <section class="quiz-main">
@@ -1144,21 +1417,7 @@
               </div>
               <div class="filter-strip">${chips}</div>
             </div>
-            <div class="summary-card">
-              <div class="summary-emoji">${emoji}</div>
-              <h2>Hoàn thành bài ôn tập!</h2>
-              <p class="sum-sub">Dưới đây là kết quả lượt làm bài của bạn.</p>
-              <div class="sum-grid">
-                <div class="sum-box"><div class="sum-lbl">Điểm (thang 10)</div><div class="sum-val">${score}</div></div>
-                <div class="sum-box ok"><div class="sum-lbl">Số câu đúng</div><div class="sum-val">${correctInSet}</div></div>
-                <div class="sum-box err"><div class="sum-lbl">Số câu sai</div><div class="sum-val">${wrongInSet}</div></div>
-              </div>
-              <div class="sum-actions">
-                <button type="button" class="btn btn-primary" id="btn-qz-clear">Làm lại toàn bộ ${total} câu</button>
-                ${wrongCount > 0 ? `<button type="button" class="btn btn-amber" id="btn-qz-retry-wrong">Chỉ làm lại câu sai (${wrongCount})</button>` : ""}
-                <button type="button" class="btn" id="btn-qz-back">Xem lại bài làm</button>
-              </div>
-            </div>
+            ${summaryHtml}
           </section>
           ${sidebarHtml}
         </div>
@@ -1245,7 +1504,7 @@
         const sCls = answered && picked === false ? (it.ans === false ? "picked-ok" : "picked-err") : "";
 
         return `
-          <div class="tf-row">
+          <div class="tf-row ${answered ? (isCorrect ? "is-ok" : "is-err") : ""}">
             <div class="tf-row-top">
               <div class="tf-text"><strong>${escapeHtml(it.k)})</strong> ${escapeHtml(it.text)}</div>
               <div class="tf-btns">
@@ -1301,7 +1560,7 @@
     const esHtml = essayList.map(es => {
       const done = !!st.mastered[es.id];
       return `
-        <div class="card">
+        <div class="card essay-card ${done ? "mastered" : ""}">
           <div class="sa-head">
             <div>
               ${tagBadge(sub, es.subject)}
@@ -1311,7 +1570,7 @@
           </div>
           <p class="sa-q" style="margin-top:6px;">${escapeHtml(es.question)}</p>
           ${es.blurNote ? `<div class="small-muted" style="margin-top:3px;">(Khôi phục từ ảnh mờ — nên đối chiếu đề giấy)</div>` : ""}
-          ${es.mnemonic ? `<div class="fc-tip" style="margin-top:8px;"><strong>Khung nhớ nhanh:</strong> ${escapeHtml(es.mnemonic)}</div>` : ""}
+          ${es.mnemonic ? `<div class="mnemonic-box"><strong>💡 Khung nhớ nhanh:</strong> ${escapeHtml(es.mnemonic)}</div>` : ""}
           <ul class="essay-list">${(es.bullets || []).map(b => `<li>${renderClozeHtml(b)}</li>`).join("")}</ul>
           <div class="essay-actions">
             <button class="btn btn-sm ${done ? "btn-ok" : "btn-primary"}" data-toggle-master="${escapeHtml(es.id)}">${done ? "✓ Đã thuộc" : "Đánh dấu đã thuộc"}</button>
@@ -1338,7 +1597,7 @@
     const cardsHtml = list.map(a => {
       const done = !!st.mastered[a.id];
       return `
-        <div class="card" data-audio-card="${escapeHtml(a.id)}">
+        <div class="card audio-card ${done ? "mastered" : ""}" data-audio-card="${escapeHtml(a.id)}">
           <div class="sa-head">
             <div>
               ${tagBadge(sub, a.subject)}
@@ -1367,7 +1626,7 @@
               <summary>💬 Câu hỏi phỏng vấn Part 1 &amp; Part 3 (${a.qa.length} câu)</summary>
               ${a.qa.map(item => `
                 <div class="qa-item">
-                  <div class="qa-q">${escapeHtml(item.part)}: ${escapeHtml(item.q)}</div>
+                  <div class="qa-q"><span class="qa-part-pill">${escapeHtml(item.part)}</span>${escapeHtml(item.q)}</div>
                   <div class="qa-a">→ ${escapeHtml(item.a)}</div>
                 </div>
               `).join("")}
@@ -1404,15 +1663,12 @@
 
   function render() {
     renderHeader();
+    renderBottomNav();
     const content = document.getElementById("app-content");
     const sub = getCurrentSubject();
     if (!sub) {
       content.innerHTML = renderHome();
       animateViewChange(content, "home");
-      const sInput = document.getElementById("global-search");
-      if (sInput && document.activeElement !== sInput && searchQuery) {
-        // leave unfocused unless user typed
-      }
       return;
     }
     if (examState && examState.subId === sub.id) {
@@ -1479,7 +1735,13 @@
       }
     }
     saveState(true);
+    const examRight = examState.ids.filter(id => {
+      const q = sub.mcq.find(x => x.id === id);
+      return q && examState.answers[id] === q.answer;
+    }).length;
+    const examScore = examState.ids.length ? (examRight / examState.ids.length) * 10 : 0;
     render();
+    if (examScore >= 8) launchConfetti();
     recordStudyAction("");
   }
 
@@ -1576,7 +1838,8 @@
           subjects: parsed.subjects,
           streak: parsed.streak || { lastDate: "", count: 0 },
           reminders: (parsed.reminders && typeof parsed.reminders === "object") ? parsed.reminders : {},
-          exitCount: 0
+          exitCount: 0,
+          lastStudy: parsed.lastStudy || null
         };
         saveState(false);
         closeModal();
@@ -1641,6 +1904,10 @@
       navigate(null);
       return;
     }
+    if (e.target.closest("#btn-hdr-theme")) {
+      cycleThemePref();
+      return;
+    }
     if (e.target.closest("#btn-hdr-share")) {
       const shareUrl = location.href.startsWith("http") ? location.href : "https://nam38447.github.io/on-tap-8/";
       copyText(shareUrl, "Đã sao chép link chia sẻ!");
@@ -1658,6 +1925,16 @@
       activeTab = tabBtn.dataset.tab;
       navigate(currentSubId, activeTab);
     }
+  });
+
+  document.getElementById("bottom-nav")?.addEventListener("click", e => {
+    const b = e.target.closest(".bnav-btn");
+    if (!b || !currentSubId) return;
+    stopExamTimer();
+    examState = null;
+    quizSummaryOpen = false;
+    activeTab = b.dataset.tab;
+    navigate(currentSubId, activeTab);
   });
 
   document.getElementById("modal-root").addEventListener("click", e => {
@@ -1698,6 +1975,17 @@
     if (t.id === "btn-clear-search") { searchQuery = ""; render(); return; }
     const openSubBtn = t.closest("[data-open-sub]");
     if (openSubBtn) { navigate(openSubBtn.dataset.openSub, "overview"); return; }
+    const contBtn = t.closest("[data-continue-sub]");
+    if (contBtn) { navigate(contBtn.dataset.continueSub, contBtn.dataset.continueTab || "overview"); return; }
+    const revWrongBtn = t.closest("[data-review-wrong]");
+    if (revWrongBtn) {
+      const targetSub = SUBJECTS.find(s => s.id === revWrongBtn.dataset.reviewWrong);
+      if (targetSub) {
+        pendingQuizPreset = { subId: targetSub.id, filter: "wrong" };
+        navigate(targetSub.id, "mcq");
+      }
+      return;
+    }
     const plannedBtn = t.closest("[data-planned]");
     if (plannedBtn) { openAddSubjectModal(plannedBtn.dataset.planned); return; }
     if (t.id === "btn-add-subject") { openAddSubjectModal(); return; }
@@ -1709,14 +1997,8 @@
       const targetSub = SUBJECTS.find(s => s.id === hitBtn.dataset.hitSub);
       const targetTab = hitBtn.dataset.hitTab;
       const qid = hitBtn.dataset.hitQid;
+      if (qid && targetTab === "mcq") pendingQuizPreset = { subId: targetSub.id, qid };
       navigate(targetSub.id, targetTab);
-      if (qid && targetTab === "mcq") {
-        quizFilter = "all";
-        quizOrder = targetSub.mcq.map(q => q.id);
-        const pos = quizOrder.indexOf(qid);
-        if (pos >= 0) quizIndex = pos;
-        render();
-      }
       return;
     }
 
@@ -1858,7 +2140,13 @@
     }
     if (t.id === "btn-qz-summary" || t.id === "btn-qz-summary-last") {
       quizSummaryOpen = true;
+      const rightNow = quizOrder.filter(id => {
+        const qq = sub.mcq.find(x => x.id === id);
+        return qq && st.mcqAnswers[id] === qq.answer;
+      }).length;
+      const sc = quizOrder.length ? (rightNow / quizOrder.length) * 10 : 0;
       render();
+      if (sc >= 8) launchConfetti();
       return;
     }
     if (t.id === "btn-qz-back") {
@@ -1975,22 +2263,37 @@
     }
   });
 
-  // Keyboard shortcuts for desktop Flashcards
+  // Keyboard shortcuts for desktop Flashcards & MCQ
   window.addEventListener("keydown", e => {
     const sub = getCurrentSubject();
-    if (!sub || activeTab !== "flashcards" || examState) return;
-    if (["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
-    if (e.code === "Space") {
-      e.preventDefault();
-      document.getElementById("btn-fc-flip")?.click();
-    } else if (e.key === "ArrowLeft") {
-      document.getElementById("btn-fc-prev")?.click();
-    } else if (e.key === "ArrowRight") {
-      document.getElementById("btn-fc-next")?.click();
-    } else if (e.key === "1") {
-      document.getElementById("btn-fc-again")?.click();
-    } else if (e.key === "2") {
-      document.getElementById("btn-fc-know")?.click();
+    if (!sub || examState) return;
+    if (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+    if (activeTab === "flashcards") {
+      if (e.code === "Space") {
+        e.preventDefault();
+        document.getElementById("btn-fc-flip")?.click();
+      } else if (e.key === "ArrowLeft") {
+        document.getElementById("btn-fc-prev")?.click();
+      } else if (e.key === "ArrowRight") {
+        document.getElementById("btn-fc-next")?.click();
+      } else if (e.key === "1") {
+        document.getElementById("btn-fc-again")?.click();
+      } else if (e.key === "2") {
+        document.getElementById("btn-fc-know")?.click();
+      }
+    } else if (activeTab === "mcq" && !quizSummaryOpen) {
+      const k = e.key.toLowerCase();
+      const map = { "1": 0, "2": 1, "3": 2, "4": 3, "a": 0, "b": 1, "c": 2, "d": 3 };
+      if (k in map) {
+        const btn = document.querySelector(`[data-opt-idx="${map[k]}"]`);
+        if (btn) btn.click();
+      } else if (e.key === "ArrowLeft") {
+        document.getElementById("btn-qz-prev")?.click();
+      } else if (e.key === "ArrowRight") {
+        document.getElementById("btn-qz-next")?.click();
+      } else if (e.key === "Enter") {
+        document.getElementById("btn-qz-summary-last")?.click();
+      }
     }
   });
 
@@ -2054,7 +2357,15 @@
     if (s && s.hasMath) typesetMath(document.getElementById("app-content"));
   };
 
+  // Sync theme meta when OS preference changes while in auto mode
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onMq = () => { if (getThemePref() === "auto") applyThemePref("auto"); };
+    if (mq.addEventListener) mq.addEventListener("change", onMq);
+  }
+
   // Boot
+  applyThemePref(getThemePref());
   parseHash();
   render();
   if (wipedOnBoot) {

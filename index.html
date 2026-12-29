@@ -7,10 +7,22 @@
   <title>Ôn tập tổng hợp lớp 8</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg?v=2" />
   <link rel="manifest" href="manifest.webmanifest" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('on_tap_8_theme_v1');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.dataset.theme = t;
+          var mc = document.querySelector('meta[name="theme-color"]');
+          if (mc) mc.setAttribute('content', t === 'dark' ? '#312e81' : '#4338ca');
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=10" />
+  <link rel="stylesheet" href="style.css?v=11" />
   <script>
     window.MathJax = {
       tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] },
@@ -45,6 +57,8 @@
   </div>
 
   <div id="reminder-banner" class="reminder-banner hidden" role="status" aria-live="polite"></div>
+  <div id="confetti-layer" class="confetti-layer" aria-hidden="true"></div>
+  <nav id="bottom-nav" class="bottom-nav hidden" aria-label="Điều hướng nhanh"></nav>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Danh sách môn học (thêm môn mới chỉ cần thêm 1 dòng <script> ở dưới) -->
@@ -57,6 +71,6 @@
   <script src="subjects/tin-hoc-8.js?v=8"></script>
   <script src="subjects/gdcd-8.js?v=11"></script>
 
-  <script src="app.js?v=11"></script>
+  <script src="app.js?v=12"></script>
 </body>
 </html>
