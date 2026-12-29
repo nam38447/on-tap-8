@@ -4,6 +4,7 @@
   const LEGACY_KEY = "on_tap_su_dia_8_v1";
   const THEME_KEY = "on_tap_8_theme_v1";
   const GOALS_KEY = "on_tap_8_goals_v1";
+  const REMIND_KEY = "on_tap_8_schedule_v1";
   const MAX_EXITS = 3;
   const MAX_REMINDER_SHOWS = 3;
   const REMINDER_COOLDOWN_MS = 28000;
@@ -598,8 +599,215 @@
   let confirmReset = false;
   let pendingQuizPreset = null; // { subId, filter?, qid? }
 
+  // ==================== STUDY REMINDERS & ICS CALENDAR EXPORT ====================
+  const REMINDER_PRESETS = [
+    "Không học đi, coi TikTok hoài à? 👀",
+    "Đề cương không tự học thuộc đâu nha! Ôn 15 phút thôi 😤",
+    "Đối thủ đang cày đề kia, còn bạn đang lướt gì đó? 🔥",
+    "Làm 10 câu trắc nghiệm rồi chơi tiếp cũng chưa muộn mà 😎",
+    "Ngày thi không chờ ai đâu! Vào quét lại mấy câu sai nào ⚡",
+    "Còn nhớ công thức không hay bay mất hết rồi? Check liền 🧠",
+    "1 lượt Flashcard 5 phút trước khi ngủ là sáng mai nhớ dai! 🌙",
+    "Uống ngụm nước rồi vô ôn bài nhẹ nhàng nha 💧"
+  ];
+  const DAY_META = [
+    { d: 1, lbl: "T2", ics: "MO" },
+    { d: 2, lbl: "T3", ics: "TU" },
+    { d: 3, lbl: "T4", ics: "WE" },
+    { d: 4, lbl: "T5", ics: "TH" },
+    { d: 5, lbl: "T6", ics: "FR" },
+    { d: 6, lbl: "T7", ics: "SA" },
+    { d: 0, lbl: "CN", ics: "SU" }
+  ];
+
+  function loadReminders() {
+    try {
+      const raw = localStorage.getItem(REMIND_KEY);
+      if (!raw) return [];
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr.filter(x => x && typeof x === "object" && /^\d{2}:\d{2}$/.test(String(x.time || ""))) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  let studyReminders = loadReminders();
+  let remDraft = {
+    time: "19:30",
+    days: [1, 2, 3, 4, 5, 6, 0],
+    subId: "",
+    message: REMINDER_PRESETS[0]
+  };
+
+  function saveReminders() {
+    try { localStorage.setItem(REMIND_KEY, JSON.stringify(studyReminders)); } catch (_) {}
+  }
+
+  function formatDaysLabel(days) {
+    const arr = Array.isArray(days) ? days : [];
+    if (arr.length === 7) return "Mỗi ngày";
+    const sorted = DAY_META.filter(m => arr.includes(m.d));
+    if (sorted.length === 5 && !arr.includes(0) && !arr.includes(6)) return "T2–T6";
+    if (sorted.length === 2 && arr.includes(0) && arr.includes(6)) return "Cuối tuần";
+    return sorted.map(m => m.lbl).join(", ") || "Chưa chọn ngày";
+  }
+
+  function getBaseWebUrl() {
+    if (location.protocol && location.protocol.startsWith("http")) {
+      return `${location.origin}${location.pathname}`;
+    }
+    return "https://nam38447.github.io/on-tap-8/";
+  }
+
+  function getReminderTargetUrl(subId) {
+    const base = getBaseWebUrl();
+    return subId ? `${base}#/${subId}/overview` : `${base}#/`;
+  }
+
+  function escapeIcs(s) {
+    return String(s || "")
+      .replace(/\\/g, "\\\\")
+      .replace(/;/g, "\\;")
+      .replace(/,/g, "\\,")
+      .replace(/\r?\n/g, "\\n");
+  }
+
+  function pad2(n) { return String(n).padStart(2, "0"); }
+
+  function buildIcsCalendar(list) {
+    const now = new Date();
+    const dtStamp = `${now.getUTCFullYear()}${pad2(now.getUTCMonth() + 1)}${pad2(now.getUTCDate())}T${pad2(now.getUTCHours())}${pad2(now.getUTCMinutes())}${pad2(now.getUTCSeconds())}Z`;
+    const lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//OnTap8//StudyReminder//VI",
+      "CALSCALE:GREGORIAN",
+      "METHOD:PUBLISH",
+      "X-WR-CALNAME:Nhắc học lớp 8"
+    ];
+    list.forEach(rem => {
+      const [hh, mm] = String(rem.time || "19:30").split(":").map(Number);
+      const validDays = (Array.isArray(rem.days) && rem.days.length) ? rem.days : [1, 2, 3, 4, 5, 6, 0];
+      // Pick the nearest matching date from today forward
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh || 19, mm || 30, 0);
+      for (let i = 0; i < 8; i++) {
+        const cand = new Date(start.getTime() + i * 86400000);
+        if (validDays.includes(cand.getDay()) && cand.getTime() > now.getTime() - 60000) {
+          start.setTime(cand.getTime());
+          break;
+        }
+      }
+      const end = new Date(start.getTime() + 15 * 60000);
+      const dtStart = `${start.getFullYear()}${pad2(start.getMonth() + 1)}${pad2(start.getDate())}T${pad2(start.getHours())}${pad2(start.getMinutes())}00`;
+      const dtEnd = `${end.getFullYear()}${pad2(end.getMonth() + 1)}${pad2(end.getDate())}T${pad2(end.getHours())}${pad2(end.getMinutes())}00`;
+      const rrule = validDays.length === 7
+        ? "RRULE:FREQ=DAILY"
+        : `RRULE:FREQ=WEEKLY;BYDAY=${DAY_META.filter(m => validDays.includes(m.d)).map(m => m.ics).join(",")}`;
+      const subObj = rem.subId ? SUBJECTS.find(s => s.id === rem.subId) : null;
+      const targetUrl = getReminderTargetUrl(rem.subId);
+      const desc = `Nhắc học Ôn tập tổng hợp lớp 8${subObj ? ` — Môn ${subObj.title}` : ""}\nMở ôn ngay: ${targetUrl}`;
+      lines.push(
+        "BEGIN:VEVENT",
+        `UID:${rem.id}@on-tap-8.local`,
+        `DTSTAMP:${dtStamp}`,
+        `DTSTART:${dtStart}`,
+        `DTEND:${dtEnd}`,
+        rrule,
+        `SUMMARY:${escapeIcs(rem.message || REMINDER_PRESETS[0])}`,
+        `DESCRIPTION:${escapeIcs(desc)}`,
+        `URL:${targetUrl}`,
+        "BEGIN:VALARM",
+        "TRIGGER:-PT0M",
+        "ACTION:DISPLAY",
+        `DESCRIPTION:${escapeIcs(rem.message || REMINDER_PRESETS[0])}`,
+        "END:VALARM",
+        "END:VEVENT"
+      );
+    });
+    lines.push("END:VCALENDAR", "");
+    return lines.join("\r\n");
+  }
+
+  function downloadIcsReminders(list, filename = "nhac-hoc-lop-8.ics") {
+    if (!list || !list.length) { showToast("Chưa có lịch nhắc nào để xuất!"); return; }
+    const content = buildIcsCalendar(list);
+    try {
+      const blob = new Blob([content], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast("Đã tải file .ics! Mở file để thêm vào Lịch điện thoại 📅");
+    } catch (_) {
+      showToast("Trình duyệt không hỗ trợ tải file — thử sao chép nội dung!");
+    }
+  }
+
+  function getNotifPerm() {
+    if (typeof Notification === "undefined") return "unsupported";
+    return Notification.permission || "default";
+  }
+
+  function fireSystemNotification(title, body, subId = "") {
+    const targetUrl = getReminderTargetUrl(subId);
+    showToast(`🔔 ${body}`);
+    if (getNotifPerm() !== "granted") return;
+    const opts = { body, icon: "icon.svg", badge: "icon.svg", tag: "on-tap-8-schedule", renotify: true, data: { url: targetUrl } };
+    if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+      navigator.serviceWorker.ready
+        .then(reg => reg.showNotification(title, opts))
+        .catch(() => { try { new Notification(title, { body, icon: "icon.svg" }); } catch (_) {} });
+    } else {
+      try { new Notification(title, { body, icon: "icon.svg" }); } catch (_) {}
+    }
+  }
+
+  function requestNotifPermission() {
+    if (typeof Notification === "undefined") {
+      showToast("Trình duyệt này chưa hỗ trợ Notification API — hãy dùng Xuất Lịch (.ics)!");
+      return;
+    }
+    try {
+      Notification.requestPermission().then(res => {
+        if (res === "granted") {
+          showToast("Đã bật thông báo trình duyệt! 🔔");
+          fireSystemNotification("Ôn tập lớp 8 🔔", "Thông báo đã sẵn sàng! (Nhớ xuất thêm file .ics để báo cả khi đóng web)");
+        } else if (res === "denied") {
+          showToast("Bạn đã chặn quyền thông báo — vẫn dùng Xuất Lịch (.ics) ngon lành!");
+        }
+        render();
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  function checkStudyReminders() {
+    if (!studyReminders.length) return;
+    const now = new Date();
+    const hhmm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+    const day = now.getDay();
+    const today = todayStr();
+    let changed = false;
+    studyReminders.forEach(rem => {
+      if (!rem.enabled) return;
+      if (rem.time !== hhmm) return;
+      if (!Array.isArray(rem.days) || !rem.days.includes(day)) return;
+      if (rem.lastFiredDate === today) return;
+      rem.lastFiredDate = today;
+      changed = true;
+      const subObj = rem.subId ? SUBJECTS.find(s => s.id === rem.subId) : null;
+      const title = subObj ? `Nhắc học ${subObj.title} 🔔` : "Nhắc học lớp 8 🔔";
+      fireSystemNotification(title, rem.message || REMINDER_PRESETS[0], rem.subId || "");
+    });
+    if (changed) saveReminders();
+  }
+
   // Cross-subject wrong review state
   let allWrongMode = false;
+  let remindersMode = false;
   let allWrongQueue = []; // [{ subId, qid, optOrder }]
   let allWrongIndex = 0;
   let allWrongAnswers = {}; // key `${subId}:${qid}` -> origIdx
@@ -851,6 +1059,7 @@
   function parseHash() {
     const raw = (location.hash || "").replace(/^#\/?/, "");
     allWrongMode = false;
+    remindersMode = false;
     if (!raw) {
       currentSubId = null;
       return;
@@ -859,6 +1068,11 @@
       currentSubId = null;
       allWrongMode = true;
       buildAllWrongQueue();
+      return;
+    }
+    if (raw === "reminders") {
+      currentSubId = null;
+      remindersMode = true;
       return;
     }
     const [sid, tab] = raw.split("/");
@@ -1325,6 +1539,7 @@
       }
     }
     const isOfflineReady = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+    const activeRemCount = studyReminders.filter(r => r.enabled).length;
     return `
       <div class="goal-card">
         <button type="button" class="goal-left" id="btn-open-goals" style="background:none;border:0;padding:0;text-align:left;cursor:pointer;font:inherit;">
@@ -1338,10 +1553,123 @@
         <div class="goal-right">
           <div class="goal-right-top">
             <span>🎯 Hôm nay: ${doneToday} / ${target} câu</span>
-            <button type="button" class="chip-btn" id="btn-open-goals-cfg" style="padding:3px 9px;font-size:0.74rem;">Cài đặt</button>
+            <div class="goal-mini-actions">
+              <button type="button" class="chip-btn" id="btn-open-reminders" style="padding:3px 9px;font-size:0.74rem;">🔔 ${activeRemCount > 0 ? `${activeRemCount} lịch nhắc` : "Nhắc học"}</button>
+              <button type="button" class="chip-btn" id="btn-open-goals-cfg" style="padding:3px 9px;font-size:0.74rem;">Cài đặt</button>
+            </div>
           </div>
           <div class="goal-bar-track"><div class="goal-bar-fill ${pct >= 100 ? "done" : ""}" style="width:${pct}%"></div></div>
           <div class="small-muted">${pct >= 100 ? "🎉 Đã đạt mục tiêu hôm nay!" : `Còn ${Math.max(0, target - doneToday)} câu để xong mục tiêu ngày.`}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRemindersPage() {
+    const perm = getNotifPerm();
+    const permBadge = perm === "granted"
+      ? `<span class="badge badge-ok">✓ Đã bật TB trình duyệt</span>`
+      : perm === "denied"
+        ? `<span class="badge badge-warn">Đang chặn TB trình duyệt</span>`
+        : perm === "unsupported"
+          ? `<span class="badge badge-muted">Trình duyệt chưa hỗ trợ Push</span>`
+          : `<span class="badge badge-muted">Chưa cấp quyền TB</span>`;
+
+    const activeList = studyReminders.filter(r => r.enabled);
+    const listHtml = studyReminders.length ? studyReminders.map(rem => {
+      const subObj = rem.subId ? SUBJECTS.find(s => s.id === rem.subId) : null;
+      return `
+        <div class="rem-item ${rem.enabled ? "" : "off"}">
+          <div class="rem-item-top">
+            <div style="min-width:0;">
+              <div class="rem-time">${escapeHtml(rem.time)}</div>
+              <div class="rem-msg">${escapeHtml(rem.message)}</div>
+              <div class="rem-meta">${escapeHtml(formatDaysLabel(rem.days))} · ${subObj ? escapeHtml(`${subObj.icon || ""} ${subObj.title}`) : "Trang chủ (Tất cả môn)"}</div>
+            </div>
+            <button type="button" class="rem-toggle-btn ${rem.enabled ? "on" : ""}" data-rem-toggle="${escapeHtml(rem.id)}">${rem.enabled ? "Đang bật" : "Đang tắt"}</button>
+          </div>
+          <div class="rem-item-actions">
+            <button type="button" class="btn btn-sm" data-rem-test="${escapeHtml(rem.id)}">🧪 Thử báo</button>
+            <button type="button" class="btn btn-sm btn-primary" data-rem-ics="${escapeHtml(rem.id)}">📅 Thêm vào Lịch (.ics)</button>
+            <button type="button" class="btn btn-sm" data-rem-copy="${escapeHtml(rem.id)}">📋 Chép</button>
+            <button type="button" class="btn btn-sm" data-rem-del="${escapeHtml(rem.id)}">🗑 Xóa</button>
+          </div>
+        </div>
+      `;
+    }).join("") : `<p class="small-muted" style="margin:0;">Chưa có lịch nhắc nào. Thêm ở khung trên rồi bấm <strong>Thêm vào Lịch (.ics)</strong> để điện thoại tự báo đúng giờ kể cả khi tắt hẳn web nhé!</p>`;
+
+    return `
+      <div class="rem-page">
+        <div class="rem-hero">
+          <div>
+            <h2>🔔 Hẹn giờ nhắc học</h2>
+            <p>Tự gõ lời nhắc cà khịa/động viên hoặc chọn mẫu có sẵn — báo ngay cả khi đóng hẳn web qua Lịch điện thoại (.ics).</p>
+          </div>
+          <button type="button" class="btn btn-sm" data-go-home-btn="1">← Trang chủ</button>
+        </div>
+
+        <div class="rem-info-box">
+          <strong>Cách báo cả khi tắt hẳn web / khóa máy (miễn phí 100%):</strong><br/>
+          Bấm <strong>📅 Thêm vào Lịch (.ics)</strong> → chạm mở file vừa tải bằng <strong>Google Calendar / Lịch điện thoại</strong> → bấm <strong>Lưu</strong>. Điện thoại sẽ tự rung đúng giờ mỗi ngày kèm link bấm thẳng vào web!
+          <div class="rem-perm-row">
+            <div>${permBadge} <span class="small-muted">(báo thêm khi web đang mở nền)</span></div>
+            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+              ${perm === "default" ? `<button type="button" class="btn btn-sm btn-primary" id="btn-rem-perm">Bật TB trình duyệt</button>` : ""}
+              <button type="button" class="btn btn-sm" id="btn-rem-test-draft">🧪 Bắn thử ngay</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="section-title" style="margin-bottom:0.75rem;">➕ Tạo lịch nhắc mới</h3>
+          <div class="rem-form-grid">
+            <div>
+              <label class="rem-label" for="rem-time-input">Giờ nhắc</label>
+              <input type="time" id="rem-time-input" class="rem-input" value="${escapeHtml(remDraft.time)}" />
+            </div>
+            <div>
+              <label class="rem-label" for="rem-sub-input">Mở thẳng môn (khi bấm vào lịch)</label>
+              <select id="rem-sub-input" class="rem-select">
+                <option value="" ${!remDraft.subId ? "selected" : ""}>Trang chủ (Tất cả môn)</option>
+                ${SUBJECTS.map(s => `<option value="${escapeHtml(s.id)}" ${remDraft.subId === s.id ? "selected" : ""}>${escapeHtml(s.icon || "📘")} ${escapeHtml(s.title)}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+
+          <div style="margin-top:0.75rem;">
+            <span class="rem-label">Lặp lại vào thứ</span>
+            <div class="rem-days">
+              ${DAY_META.map(m => `<button type="button" class="rem-day-btn ${remDraft.days.includes(m.d) ? "active" : ""}" data-rem-day="${m.d}">${m.lbl}</button>`).join("")}
+            </div>
+          </div>
+
+          <div style="margin-top:0.75rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin-bottom:0.3rem;">
+              <label class="rem-label" for="rem-msg-input" style="margin:0;">Nội dung nhắc học</label>
+              <button type="button" class="chip-btn" id="btn-rem-random-preset" style="padding:2px 9px;font-size:0.72rem;">🎲 Đổi mẫu vui</button>
+            </div>
+            <textarea id="rem-msg-input" class="rem-textarea" maxlength="160" placeholder="Ví dụ: Không học đi, coi TikTok hoài à? 👀">${escapeHtml(remDraft.message)}</textarea>
+          </div>
+
+          <div style="margin-top:0.65rem;">
+            <span class="rem-label">Mẫu vui có sẵn (chạm để điền nhanh)</span>
+            <div class="rem-presets">
+              ${REMINDER_PRESETS.map((p, idx) => `<button type="button" class="rem-preset-chip" data-rem-preset="${idx}">${escapeHtml(p)}</button>`).join("")}
+            </div>
+          </div>
+
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:0.95rem;">
+            <button type="button" class="btn btn-primary" id="btn-rem-add">💾 Lưu lịch nhắc</button>
+            <button type="button" class="btn btn-emerald" id="btn-rem-export-draft">📅 Xuất nhanh vào Lịch (.ics)</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.7rem;">
+            <h3 class="section-title" style="margin:0;">📋 Lịch nhắc đã lưu (${studyReminders.length})</h3>
+            ${activeList.length >= 2 ? `<button type="button" class="btn btn-sm btn-primary" id="btn-rem-export-all">📅 Xuất tất cả (${activeList.length}) ra .ics</button>` : ""}
+          </div>
+          <div class="rem-list">${listHtml}</div>
         </div>
       </div>
     `;
@@ -2728,6 +3056,11 @@
       if (curSub && curSub.hasMath) typesetMath(content);
       return;
     }
+    if (remindersMode) {
+      content.innerHTML = renderRemindersPage();
+      animateViewChange(content, "reminders");
+      return;
+    }
     const sub = getCurrentSubject();
     if (!sub) {
       content.innerHTML = renderHome();
@@ -3036,6 +3369,18 @@
       }
       return;
     }
+    if (e.target.id === "rem-msg-input") {
+      remDraft.message = e.target.value;
+      return;
+    }
+    if (e.target.id === "rem-time-input") {
+      remDraft.time = e.target.value || "19:30";
+      return;
+    }
+    if (e.target.id === "rem-sub-input") {
+      remDraft.subId = e.target.value || "";
+      return;
+    }
     if (e.target.id === "global-search") {
       searchQuery = e.target.value;
       const clearBtn = document.getElementById("btn-clear-search");
@@ -3057,12 +3402,128 @@
     }
   });
 
+  document.getElementById("app-content").addEventListener("change", e => {
+    if (e.target.id === "rem-time-input") remDraft.time = e.target.value || "19:30";
+    if (e.target.id === "rem-sub-input") remDraft.subId = e.target.value || "";
+  });
+
   document.getElementById("app-content").addEventListener("click", e => {
     const t = e.target;
     const sub = getCurrentSubject();
 
-    // Home & All-Wrong actions
+    // Home & All-Wrong & Reminders actions
     if (t.closest("#btn-open-goals") || t.closest("#btn-open-goals-cfg")) { openGoalModal(); return; }
+    if (t.closest("#btn-open-reminders")) {
+      stopExamTimer();
+      examState = null;
+      location.hash = "#/reminders";
+      return;
+    }
+    if (remindersMode) {
+      if (t.closest("[data-go-home-btn]")) { navigate(null); return; }
+      if (t.id === "btn-rem-perm") { requestNotifPermission(); return; }
+      if (t.id === "btn-rem-test-draft") {
+        const msg = String(remDraft.message || "").trim() || REMINDER_PRESETS[0];
+        fireSystemNotification("Nhắc học lớp 8 🔔", msg, remDraft.subId || "");
+        return;
+      }
+      const dayBtn = t.closest("[data-rem-day]");
+      if (dayBtn) {
+        const d = Number(dayBtn.dataset.remDay);
+        if (remDraft.days.includes(d)) {
+          if (remDraft.days.length > 1) remDraft.days = remDraft.days.filter(x => x !== d);
+          else showToast("Cần chọn ít nhất 1 ngày!");
+        } else {
+          remDraft.days.push(d);
+        }
+        render();
+        return;
+      }
+      const presetBtn = t.closest("[data-rem-preset]");
+      if (presetBtn) {
+        remDraft.message = REMINDER_PRESETS[Number(presetBtn.dataset.remPreset)] || REMINDER_PRESETS[0];
+        render();
+        return;
+      }
+      if (t.id === "btn-rem-random-preset") {
+        const others = REMINDER_PRESETS.filter(p => p !== remDraft.message);
+        remDraft.message = others[Math.floor(Math.random() * others.length)] || REMINDER_PRESETS[0];
+        render();
+        return;
+      }
+      if (t.id === "btn-rem-add") {
+        if (studyReminders.length >= 10) { showToast("Tối đa 10 lịch nhắc nhé!"); return; }
+        const time = /^\d{2}:\d{2}$/.test(remDraft.time) ? remDraft.time : "19:30";
+        const msg = String(remDraft.message || "").trim() || REMINDER_PRESETS[0];
+        const days = remDraft.days.length ? remDraft.days.slice() : [1, 2, 3, 4, 5, 6, 0];
+        studyReminders.unshift({
+          id: `rm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          time,
+          days,
+          subId: remDraft.subId || "",
+          message: msg,
+          enabled: true,
+          lastFiredDate: ""
+        });
+        saveReminders();
+        render();
+        showToast("Đã lưu lịch nhắc! Bấm .ics để thêm vào Lịch điện thoại 📅");
+        return;
+      }
+      if (t.id === "btn-rem-export-draft") {
+        const time = /^\d{2}:\d{2}$/.test(remDraft.time) ? remDraft.time : "19:30";
+        const msg = String(remDraft.message || "").trim() || REMINDER_PRESETS[0];
+        downloadIcsReminders([{
+          id: `rm_draft_${Date.now()}`,
+          time,
+          days: remDraft.days.length ? remDraft.days.slice() : [1, 2, 3, 4, 5, 6, 0],
+          subId: remDraft.subId || "",
+          message: msg,
+          enabled: true
+        }]);
+        return;
+      }
+      if (t.id === "btn-rem-export-all") {
+        downloadIcsReminders(studyReminders.filter(r => r.enabled), "tat-ca-nhac-hoc-lop-8.ics");
+        return;
+      }
+      const togBtn = t.closest("[data-rem-toggle]");
+      if (togBtn) {
+        const r = studyReminders.find(x => x.id === togBtn.dataset.remToggle);
+        if (r) { r.enabled = !r.enabled; saveReminders(); render(); }
+        return;
+      }
+      const testBtn = t.closest("[data-rem-test]");
+      if (testBtn) {
+        const r = studyReminders.find(x => x.id === testBtn.dataset.remTest);
+        if (r) {
+          const subObj = r.subId ? SUBJECTS.find(s => s.id === r.subId) : null;
+          fireSystemNotification(subObj ? `Nhắc học ${subObj.title} 🔔` : "Nhắc học lớp 8 🔔", r.message, r.subId || "");
+        }
+        return;
+      }
+      const icsBtn = t.closest("[data-rem-ics]");
+      if (icsBtn) {
+        const r = studyReminders.find(x => x.id === icsBtn.dataset.remIcs);
+        if (r) downloadIcsReminders([r], `nhac-hoc-${r.time.replace(":", "h")}.ics`);
+        return;
+      }
+      const copyBtn = t.closest("[data-rem-copy]");
+      if (copyBtn) {
+        const r = studyReminders.find(x => x.id === copyBtn.dataset.remCopy);
+        if (r) copyText(`${r.time} (${formatDaysLabel(r.days)}): ${r.message}\n${getReminderTargetUrl(r.subId)}`, "Đã chép lịch nhắc!");
+        return;
+      }
+      const delBtn = t.closest("[data-rem-del]");
+      if (delBtn) {
+        studyReminders = studyReminders.filter(x => x.id !== delBtn.dataset.remDel);
+        saveReminders();
+        render();
+        showToast("Đã xóa lịch nhắc");
+        return;
+      }
+      return;
+    }
     if (t.id === "btn-clear-search") { searchQuery = ""; render(); return; }
     if (t.closest("[data-go-home-btn]")) { navigate(null); return; }
     if (t.closest("[data-open-all-wrong]")) {
@@ -3677,7 +4138,9 @@
   // Gentle periodic check so missed questions occasionally pop up while reading
   setInterval(() => {
     maybeShowReminderBanner("", true);
+    checkStudyReminders();
   }, 15000);
+  checkStudyReminders();
 
   // Re-typeset MathJax once async script finishes loading
   window._onMathJaxReady = () => {

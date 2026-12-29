@@ -1,4 +1,4 @@
-const CACHE_NAME = "on-tap-8-v1";
+const CACHE_NAME = "on-tap-8-v2";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -86,4 +86,22 @@ self.addEventListener("fetch", event => {
         .catch(() => caches.match(req).then(c => c || Response.error()))
     );
   }
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || "./index.html";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(clientList => {
+      for (const client of clientList) {
+        if ("focus" in client) {
+          if (targetUrl && client.navigate && client.url !== targetUrl) {
+            return client.navigate(targetUrl).then(c => (c ? c.focus() : client.focus())).catch(() => client.focus());
+          }
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+    })
+  );
 });
