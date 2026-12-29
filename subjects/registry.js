@@ -9,6 +9,4 @@ window.registerSubject = function (subject) {
   window.SUBJECTS.push(subject);
 };
 
-window.PLANNED_SUBJECTS = [
-  { id: "ngu-van-8", name: "Ngữ văn 8", icon: "📖", accent: "#be123c", desc: "Đọc hiểu, Thực hành TV & Làm văn" }
-];
+window.PLANNED_SUBJECTS = [];

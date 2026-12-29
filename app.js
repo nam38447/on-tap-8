@@ -1,6 +1,5 @@
 (() => {
   const SUBJECTS = window.SUBJECTS || [];
-  const PLANNED = window.PLANNED_SUBJECTS || [];
   const STORE_KEY = "on_tap_8_hub_v1";
   const LEGACY_KEY = "on_tap_su_dia_8_v1";
   const THEME_KEY = "on_tap_8_theme_v1";
@@ -469,14 +468,81 @@
 
   let quizFilter = "all";
   let quizOrder = [];
+  let quizOptOrders = {};
   let quizIndex = 0;
   let quizShuffled = false;
   let quizSummaryOpen = false;
 
-  let examState = null; // { subId, ids, index, answers, secLeft, finished, timerId }
+  const EXAM_DEFAULTS = {
+    "cong-nghe-8":  { count: 28, minutes: 20, presets: [15, 28, 40] },
+    "toan-8":       { count: 20, minutes: 30, presets: [12, 20, 30] },
+    "su-dia-8":     { count: 24, minutes: 15, presets: [12, 18, 24] },
+    "tin-hoc-8":    { count: 24, minutes: 15, presets: [12, 18, 24] },
+    "khtn-8":       { count: 28, minutes: 25, presets: [15, 28, 40] },
+    "tieng-anh-8":  { count: 32, minutes: 30, presets: [20, 32, 40] },
+    "gdcd-8":       { count: 28, minutes: 20, presets: [15, 28, 40] }
+  };
+  let examSetupBySub = {};
+  let examState = null; // { subId, ids, optOrders, index, answers, totalSec, secLeft, elapsedSec, untimed, finished, timerId }
   let clozeHidden = true;
   let confirmReset = false;
   let pendingQuizPreset = null; // { subId, filter?, qid? }
+
+  function getExamDefault(sub) {
+    const total = (sub && sub.mcq ? sub.mcq.length : 0);
+    const custom = (sub && sub.examConfig) || EXAM_DEFAULTS[sub && sub.id] || {};
+    const defCount = Math.min(total, Math.max(4, custom.count || Math.min(20, total)));
+    const defMin = typeof custom.minutes === "number" ? custom.minutes : Math.max(10, Math.round(defCount * 0.75));
+    const rawPresets = Array.isArray(custom.presets) ? custom.presets : [10, 20, 30];
+    const presets = [...new Set(rawPresets.filter(n => n >= 4 && n < total))];
+    return { count: defCount, minutes: defMin, presets, total };
+  }
+
+  function getExamPool(sub, tagKey = "all") {
+    const list = sub.mcq || [];
+    if (tagKey && tagKey !== "all") return list.filter(q => q.subject === tagKey);
+    return list;
+  }
+
+  function getExamConfig(sub) {
+    const def = getExamDefault(sub);
+    if (!examSetupBySub[sub.id]) {
+      examSetupBySub[sub.id] = { count: def.count, minutes: def.minutes, tag: "all", shuffle: true };
+    }
+    const cfg = examSetupBySub[sub.id];
+    const poolLen = getExamPool(sub, cfg.tag).length || def.total;
+    if (cfg.count > poolLen) cfg.count = poolLen;
+    if (cfg.count < Math.min(4, poolLen)) cfg.count = Math.min(4, poolLen);
+    return cfg;
+  }
+
+  const FIXED_OPT_REF_RE = /(cả\s+[abcd]|^[abcd]\s+và\s+[abcd]|tất cả\s+(các\s+)?(đáp án|phương án|ý\s+trên|đều đúng)|không có\s+(đáp án|phương án|ý)\s+nào\s+(đúng|trên))/i;
+
+  function buildOptOrder(q, doShuffle) {
+    const base = (q.options || []).map((_, i) => i);
+    if (!doShuffle || base.length <= 1) return base;
+    if (q.options.some(o => FIXED_OPT_REF_RE.test(String(o || "").trim()))) return base;
+    return shuffle(base);
+  }
+
+  function getMcqOptOrder(q) {
+    if (!quizShuffled) return (q.options || []).map((_, i) => i);
+    if (!quizOptOrders[q.id] || quizOptOrders[q.id].length !== (q.options || []).length) {
+      quizOptOrders[q.id] = buildOptOrder(q, true);
+    }
+    return quizOptOrders[q.id];
+  }
+
+  function rebuildQuizOrder(sub, doShuffle) {
+    const baseIds = getFilteredMcqIds(sub);
+    quizOptOrders = {};
+    if (doShuffle) {
+      quizOrder = shuffle(baseIds);
+      (sub.mcq || []).forEach(q => { quizOptOrders[q.id] = buildOptOrder(q, true); });
+    } else {
+      quizOrder = baseIds;
+    }
+  }
 
   function stopExamTimer() {
     if (examState && examState.timerId) {
@@ -489,7 +555,8 @@
     const tabs = [{ id: "overview", label: "Mẹo nhớ" }];
     if ((sub.audioTopics || []).length > 0) tabs.push({ id: "audio", label: "🎧 Nghe & Nói" });
     if (buildDeck(sub).length > 0) tabs.push({ id: "flashcards", label: "Flashcard" });
-    if ((sub.mcq || []).length > 0) tabs.push({ id: "mcq", label: "Trắc nghiệm" });
+    if ((sub.mcq || []).length > 0) tabs.push({ id: "mcq", label: "Ôn trắc nghiệm" });
+    if ((sub.mcq || []).length >= 4) tabs.push({ id: "exam", label: "⏱ Thi thử" });
     if ((sub.trueFalse || []).length > 0) tabs.push({ id: "tf", label: "Đúng / Sai" });
     if ((sub.shortAnswers || []).length > 0 || (sub.essays || []).length > 0) {
       tabs.push({ id: "essay", label: "Ngắn & Tự luận" });
@@ -544,6 +611,7 @@
     quizShuffled = false;
     quizSummaryOpen = false;
     quizOrder = (sub.mcq || []).map(q => q.id);
+    quizOptOrders = {};
     quizIndex = 0;
     confirmReset = false;
     if (pendingQuizPreset && pendingQuizPreset.subId === sub.id) {
@@ -699,7 +767,7 @@
       </div>
       <div class="header-tabs-wrap">
         <nav class="tabs" id="tabs" aria-label="Chế độ học">
-          ${tabs.map(t => `<button type="button" class="tab-btn ${activeTab === t.id && !examState ? "active" : ""}" data-tab="${t.id}">${escapeHtml(t.label)}</button>`).join("")}
+          ${tabs.map(t => `<button type="button" class="tab-btn ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}">${escapeHtml(t.label)}</button>`).join("")}
         </nav>
       </div>
       <div class="header-progress"><div class="header-progress-fill" style="width:${pct}%"></div></div>
@@ -717,10 +785,11 @@
       return;
     }
     const meta = {
-      overview: { short: "Mẹo nhớ", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.74c.58.4 1 1.07 1 1.78V17h6v-.48c0-.71.42-1.38 1-1.78A7 7 0 0 0 12 2Z"/></svg>` },
+      overview: { short: "Mẹo", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.74c.58.4 1 1.07 1 1.78V17h6v-.48c0-.71.42-1.38 1-1.78A7 7 0 0 0 12 2Z"/></svg>` },
       audio: { short: "Nghe", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3ZM3 19a2 2 0 0 0 2 2h1v-6H3Z"/></svg>` },
       flashcards: { short: "Thẻ", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="14" rx="2.5"/><path d="M7 6V4.5A2 2 0 0 1 9 2.5h6a2 2 0 0 1 2 2V6"/></svg>` },
-      mcq: { short: "Trắc ngh.", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>` },
+      mcq: { short: "Ôn TN", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>` },
+      exam: { short: "Thi thử", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6M12 2v3"/></svg>` },
       tf: { short: "Đ/S", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h6M4 17h6M14 7l6 0M14 14l2 2 4-4"/></svg>` },
       essay: { short: "Tự luận", svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>` }
     };
@@ -778,7 +847,6 @@
 
   // Home view
   function renderHome() {
-    const activeIds = new Set(SUBJECTS.map(s => s.id));
     let totalAll = 0;
     let masteredAll = 0;
     let mcqAll = 0;
@@ -813,7 +881,7 @@
         .sort((a, b) => b.st.mastered - a.st.mastered);
       if (inProgress.length) { continueSub = inProgress[0].s; continueTab = "mcq"; }
     }
-    const tabNames = { overview: "Mẹo nhớ", audio: "Nghe & Nói", flashcards: "Flashcard", mcq: "Trắc nghiệm", tf: "Đúng / Sai", essay: "Ngắn & Tự luận" };
+    const tabNames = { overview: "Mẹo nhớ", audio: "Nghe & Nói", flashcards: "Flashcard", mcq: "Ôn trắc nghiệm", exam: "Thi thử", tf: "Đúng / Sai", essay: "Ngắn & Tự luận" };
     const continueHtml = continueSub ? (() => {
       const cst = getSubjectStats(continueSub);
       const cacc = continueSub.accent || "#4f46e5";
@@ -882,29 +950,6 @@
       `;
     }).join("");
 
-    const plannedCards = PLANNED.filter(p => !activeIds.has(p.id)).map((p, i) => {
-      const accent = p.accent || "#64748b";
-      const rgb = hexToRgb(accent);
-      return `
-      <button class="subject-card planned" data-planned="${escapeHtml(p.name)}" style="--sub-accent:${escapeHtml(accent)}; --sub-rgb:${rgb}; --card-i:${i};">
-        <div class="subject-card-top">
-          <div class="subject-head-left">
-            <div class="subject-icon">${escapeHtml(p.icon)}</div>
-            <div style="min-width:0;">
-              <h3 class="subject-name">${escapeHtml(p.name)}</h3>
-              <p class="subject-desc">${escapeHtml(p.desc)}</p>
-            </div>
-          </div>
-          <span class="badge badge-muted">Chờ ảnh</span>
-        </div>
-        <div class="subject-foot-meta">
-          <span class="small-muted">Gửi ảnh đề cương vào chat để thêm</span>
-          <span class="subject-cta muted">Sắp có +</span>
-        </div>
-      </button>
-    `;
-    }).join("");
-
     const hits = runGlobalSearch(searchQuery);
     const searchResultsHtml = searchQuery.trim().length >= 2 ? `
       <div class="search-results">
@@ -959,26 +1004,8 @@
 
       <div class="section-heading">
         <h3 class="section-title">Môn đã sẵn sàng (${SUBJECTS.length})</h3>
-        <button class="btn btn-sm btn-primary" id="btn-add-subject">+ Thêm môn mới</button>
       </div>
       <div class="subject-grid">${activeCards}</div>
-
-      ${plannedCards ? `
-        <div class="section-heading">
-          <h3 class="section-title">Sẵn sàng mở rộng</h3>
-        </div>
-        <div class="subject-grid">${plannedCards}</div>
-      ` : ""}
-
-      <div class="card tool-card" style="margin-top:1.25rem;">
-        <h3 class="section-title" style="margin-bottom:8px;">Công cụ &amp; Đưa web lên mạng</h3>
-        <div class="tools-grid">
-          <button class="btn btn-sm" id="btn-export">⬇ Sao lưu tiến độ</button>
-          <button class="btn btn-sm" id="btn-import">⬆ Khôi phục tiến độ</button>
-          <button class="btn btn-sm btn-primary" id="btn-deploy-guide">🌐 Cách đưa lên mạng</button>
-        </div>
-        <p class="small-muted" style="margin:8px 0 0;">Dùng sao lưu để mang tiến độ từ điện thoại sang máy tính hoặc link web mới.</p>
-      </div>
     `;
   }
 
@@ -1042,7 +1069,8 @@
         <div style="display:flex; gap:8px; margin-top:14px; flex-wrap:wrap;">
           ${st.audioTotal ? `<button class="btn btn-primary" data-jump="audio">🎧 Nghe &amp; Nói (${st.audioTotal} MP3)</button>` : ""}
           <button class="btn ${st.audioTotal ? "" : "btn-primary"}" data-jump="flashcards">Bắt đầu Flashcard</button>
-          ${st.mcqTotal >= 4 ? `<button class="btn" id="btn-start-exam">⏱ Thi thử nhanh (${Math.min(10, st.mcqTotal)} câu)</button>` : ""}
+          ${st.mcqTotal >= 4 ? `<button class="btn" data-jump="mcq">✅ Ôn trắc nghiệm</button>` : ""}
+          ${st.mcqTotal >= 4 ? `<button class="btn btn-amber" data-jump="exam">⏱ Thi thử (${getExamDefault(sub).count} câu)</button>` : ""}
         </div>
       </div>
 
@@ -1173,7 +1201,97 @@
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
 
+  function renderExamSetup(sub) {
+    const def = getExamDefault(sub);
+    const cfg = getExamConfig(sub);
+    const st = getSubState(sub.id);
+    const pool = getExamPool(sub, cfg.tag);
+    const poolLen = pool.length;
+    const tagEntries = Object.entries(sub.tags || {});
+    const presets = [...new Set(def.presets.filter(n => n >= 4 && n < poolLen))];
+    if (poolLen >= 4 && !presets.includes(def.count) && def.count < poolLen) presets.push(def.count);
+    presets.sort((a, b) => a - b);
+    const timePresets = [10, 15, 20, 30, 45, 0];
+    const timeLabel = cfg.minutes === 0 ? "Không giới hạn giờ" : `${cfg.minutes} phút`;
+    const last = st.lastExam;
+
+    return `
+      <div class="card exam-setup-card">
+        <div class="exam-setup-head">
+          <div>
+            <h2>⏱ Phòng thi thử ${escapeHtml(sub.title)}</h2>
+            <p>Cấu hình đề thi riêng cho môn học — mặc định <strong>${def.count} câu / ${def.minutes} phút</strong>.</p>
+          </div>
+          ${last ? `<span class="exam-last-pill">Lần gần nhất: ${Number(last.score).toFixed(1)}/10 (${last.right}/${last.total})</span>` : `<span class="badge">Chế độ kiểm tra</span>`}
+        </div>
+
+        <div class="exam-rule-box">
+          <strong>Khác với tab Ôn trắc nghiệm:</strong> Khi đang làm bài thi thử, web sẽ <strong>ẩn hoàn toàn đáp án đúng/sai và gợi ý</strong>. Bạn có thể đổi đáp án thoải mái và chỉ chấm điểm khi bấm <strong>Nộp bài &amp; Xem điểm</strong> (hoặc khi hết giờ).
+        </div>
+
+        ${tagEntries.length > 1 ? `
+          <div class="exam-group">
+            <div class="exam-group-label">
+              <span>Phạm vi kiến thức</span>
+              <span class="sub">Hiện có ${poolLen} câu</span>
+            </div>
+            <div class="filter-strip">
+              <button type="button" class="chip-btn ${cfg.tag === "all" ? "active" : ""}" data-ex-tag="all">Tất cả (${def.total})</button>
+              ${tagEntries.map(([k, v]) => {
+                const cnt = getExamPool(sub, k).length;
+                if (cnt < 4) return "";
+                return `<button type="button" class="chip-btn ${cfg.tag === k ? "active" : ""}" data-ex-tag="${escapeHtml(k)}">${escapeHtml(v.label)} (${cnt})</button>`;
+              }).join("")}
+            </div>
+          </div>
+        ` : ""}
+
+        <div class="exam-group">
+          <div class="exam-group-label">
+            <span>Số câu hỏi</span>
+            <span class="sub">Từ 4 đến ${poolLen} câu</span>
+          </div>
+          <div class="filter-strip">
+            ${presets.map(n => `<button type="button" class="chip-btn ${cfg.count === n ? "active" : ""}" data-ex-count="${n}">${n} câu</button>`).join("")}
+            <button type="button" class="chip-btn ${cfg.count === poolLen ? "active" : ""}" data-ex-count="${poolLen}">Tất cả (${poolLen})</button>
+          </div>
+          <div class="exam-custom-row">
+            <label for="exam-custom-count">Tự nhập số câu:</label>
+            <input type="number" class="exam-num-input" id="exam-custom-count" min="4" max="${poolLen}" value="${cfg.count}" />
+            <span>/ ${poolLen} câu</span>
+          </div>
+        </div>
+
+        <div class="exam-group">
+          <div class="exam-group-label">
+            <span>Thời gian làm bài</span>
+            <span class="sub">${cfg.minutes === 0 ? "Tự do căn giờ" : `TB ~${Math.round((cfg.minutes * 60) / Math.max(1, cfg.count))} giây/câu`}</span>
+          </div>
+          <div class="filter-strip">
+            ${timePresets.map(m => `<button type="button" class="chip-btn ${cfg.minutes === m ? "active" : ""}" data-ex-min="${m}">${m === 0 ? "Không giới hạn" : `${m} phút`}</button>`).join("")}
+          </div>
+        </div>
+
+        <div class="exam-group">
+          <div class="exam-group-label">
+            <span>Đảo đề</span>
+            <span class="sub">Vừa đảo thứ tự câu hỏi vừa đảo đáp án A–D</span>
+          </div>
+          <div class="filter-strip">
+            <button type="button" class="chip-btn ${cfg.shuffle ? "chip-toggle-on" : ""}" id="btn-exam-shuffle">🔀 Đảo câu hỏi &amp; đáp án: ${cfg.shuffle ? "Bật" : "Tắt"}</button>
+          </div>
+        </div>
+
+        <div class="exam-start-bar">
+          <button type="button" class="btn btn-primary exam-start-btn" id="btn-exam-begin">🚀 Bắt đầu thi thử (${cfg.count} câu · ${timeLabel})</button>
+          <button type="button" class="btn" data-jump="mcq">Sang Ôn trắc nghiệm</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderExam(sub) {
+    if (!examState || examState.subId !== sub.id) return renderExamSetup(sub);
     const letters = ["A", "B", "C", "D", "E"];
     let answered = 0;
     let right = 0;
@@ -1193,7 +1311,7 @@
         <div class="nav-card">
           <div class="nav-card-head">
             <h3>Danh sách câu hỏi</h3>
-            <span>Bấm số để chuyển</span>
+            <span>${examState.finished ? "Đã chấm điểm" : `${answered}/${examState.ids.length} đã chọn`}</span>
           </div>
           <div class="question-grid custom-scroll">
             ${examState.ids.map((id, i) => {
@@ -1221,7 +1339,7 @@
             `}
           </div>
           ${examState.finished ? `
-            <button type="button" class="btn btn-dark" style="margin-top:1rem;" id="btn-exit-exam">Quay lại ôn tập</button>
+            <button type="button" class="btn btn-dark" style="margin-top:1rem;" id="btn-exam-reconfig">Đổi cấu hình đề</button>
           ` : `
             <button type="button" class="btn btn-dark" style="margin-top:1rem;" id="btn-ex-submit-now">Nộp bài &amp; Xem điểm</button>
           `}
@@ -1232,35 +1350,46 @@
     if (examState.finished) {
       const reviewRows = examState.ids.map((id, i) => {
         const q = sub.mcq.find(x => x.id === id);
-        const picked = examState.answers[id];
-        const ok = picked === q.answer;
+        const ord = examState.optOrders[id] || q.options.map((_, k) => k);
+        const pickedOrig = examState.answers[id];
+        const ok = pickedOrig === q.answer;
+        const pickedDisp = typeof pickedOrig === "number" ? ord.indexOf(pickedOrig) : -1;
+        const rightDisp = ord.indexOf(q.answer);
         return `
-          <div class="tf-row" style="border-color:${ok ? "var(--ok-border)" : "var(--err-border)"};">
+          <div class="exam-review-row ${ok ? "ok" : (typeof pickedOrig === "number" ? "err" : "")}">
             <div class="small-muted"><strong>Câu ${i + 1}</strong> (Đề cương: Câu ${escapeHtml(q.num)})</div>
-            <div style="font-weight:600; color:var(--text-strong); margin:3px 0;">${escapeHtml(q.question)}</div>
-            <div class="small-muted" style="color:${ok ? "var(--ok-strong)" : "var(--err-strong)"};">
-              ${ok ? `✅ Bạn chọn ${letters[picked]} — Chính xác!` : `❌ Bạn chọn ${typeof picked === "number" ? letters[picked] : "bỏ trống"} • Đáp án đúng: <strong>${letters[q.answer]}. ${escapeHtml(q.options[q.answer])}</strong>`}
+            <div style="font-weight:700; color:var(--text-strong); margin:3px 0 4px;">${escapeHtml(q.question)}</div>
+            <div class="small-muted" style="color:${ok ? "var(--ok-strong)" : "var(--err-strong)"}; font-weight:600;">
+              ${ok
+                ? `✅ Bạn chọn ${letters[pickedDisp]}. ${escapeHtml(q.options[pickedOrig])} — Chính xác!`
+                : `❌ Bạn chọn: ${pickedDisp >= 0 ? `${letters[pickedDisp]}. ${escapeHtml(q.options[pickedOrig])}` : "Bỏ trống"} · Đáp án đúng: <strong>${letters[rightDisp]}. ${escapeHtml(q.options[q.answer])}</strong>`}
             </div>
+            ${q.tip ? `<div class="exam-review-tip"><strong>Giải thích:</strong> ${escapeHtml(q.tip)}</div>` : ""}
           </div>
         `;
       }).join("");
-      const scoreNum = (right / examState.ids.length) * 10;
+      const scoreNum = examState.ids.length ? (right / examState.ids.length) * 10 : 0;
+      const spentSec = examState.untimed ? (examState.elapsedSec || 0) : Math.max(0, examState.totalSec - examState.secLeft);
+      const timeMeta = examState.untimed
+        ? `Thời gian làm: ${formatTime(spentSec)}`
+        : `Hoàn thành trong ${formatTime(spentSec)} / ${formatTime(examState.totalSec)}`;
       const summaryHtml = renderScoreSummary(
         scoreNum,
         examState.ids.length,
         right,
         wrong,
-        "Hoàn thành bài thi thử!",
-        `Còn lại ${formatTime(examState.secLeft)} • Kết quả lượt làm bài của bạn.`,
-        `<button type="button" class="btn btn-primary" id="btn-start-exam">Thi lại bộ mới</button>
-         <button type="button" class="btn" id="btn-exit-exam">Xem lại ôn tập</button>`
+        "Kết quả bài thi thử",
+        `${timeMeta} • Đáp án đã được chấm và mở khóa bên dưới.`,
+        `<button type="button" class="btn btn-primary" id="btn-start-exam">Thi lại (${examState.ids.length} câu mới)</button>
+         ${wrong > 0 ? `<button type="button" class="btn btn-amber" id="btn-exam-review-wrong">Ôn lại câu sai (${wrong})</button>` : ""}
+         <button type="button" class="btn" id="btn-exam-reconfig">Đổi cấu hình đề</button>`
       );
       return `
         <div class="quiz-layout">
           <section class="quiz-main">
             ${summaryHtml}
             <div class="card">
-              <h3 class="section-title" style="margin-bottom:0.75rem;">Chi tiết bài làm</h3>
+              <h3 class="section-title" style="margin-bottom:0.75rem;">Đáp án chi tiết từng câu</h3>
               ${reviewRows}
             </div>
           </section>
@@ -1270,42 +1399,44 @@
     }
 
     const q = sub.mcq.find(x => x.id === examState.ids[examState.index]);
-    const picked = examState.answers[q.id];
+    const ord = examState.optOrders[q.id] || q.options.map((_, k) => k);
+    const pickedOrig = examState.answers[q.id];
     const isLast = examState.index === examState.ids.length - 1;
     const topicLabel = q.topic || (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Thi thử";
+    const clockText = examState.untimed ? `⏱ ${formatTime(examState.elapsedSec || 0)}` : `⏱ ${formatTime(Math.max(0, examState.secLeft))}`;
     return `
       <div class="quiz-layout">
         <section class="quiz-main">
           <div class="stats-bar">
             <div class="stats-inline">
-              <div><span class="lbl">Đã làm:</span><span class="val">${answered}/${examState.ids.length}</span></div>
-              <div><span class="lbl">Còn lại:</span><span class="val">${examState.ids.length - answered}</span></div>
+              <div><span class="lbl">Đã chọn:</span><span class="val">${answered}/${examState.ids.length}</span></div>
+              <div><span class="lbl">Chưa làm:</span><span class="val">${examState.ids.length - answered}</span></div>
             </div>
             <div class="stats-bar-actions">
-              <span class="timer-pill ${examState.secLeft <= 30 ? "danger" : ""}" id="exam-timer">⏱ ${formatTime(examState.secLeft)}</span>
+              <span class="timer-pill ${!examState.untimed && examState.secLeft <= 60 ? "danger" : ""}" id="exam-timer">${clockText}</span>
               <button type="button" class="chip-btn" id="btn-exit-exam">Thoát</button>
             </div>
           </div>
 
           <div class="card">
             <div class="q-card-head">
-              <span class="q-badge">Thi thử ${examState.index + 1} / ${examState.ids.length} (Đề cương: Câu ${escapeHtml(q.num)})</span>
+              <span class="q-badge">Câu ${examState.index + 1} / ${examState.ids.length}${examState.shuffled ? " · Đã đảo" : ` (Đề cương: Câu ${escapeHtml(q.num)})`}</span>
               <span class="q-topic">${escapeHtml(topicLabel)}</span>
             </div>
             ${q.passage ? `<details class="passage-box"><summary>📖 Xem đoạn văn / bài đọc</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
             <h2 class="q-stem">${escapeHtml(q.question)}</h2>
             <div class="opt-list">
-              ${q.options.map((opt, idx) => `
-                <button type="button" class="opt-btn ${picked === idx ? "selected" : ""}" data-exam-opt="${idx}">
-                  <span class="opt-letter">${letters[idx]}</span>
-                  <span class="opt-text">${escapeHtml(opt)}</span>
+              ${ord.map((origIdx, dispIdx) => `
+                <button type="button" class="opt-btn ${pickedOrig === origIdx ? "selected" : ""}" data-exam-opt="${dispIdx}">
+                  <span class="opt-letter">${letters[dispIdx]}</span>
+                  <span class="opt-text">${escapeHtml(q.options[origIdx])}</span>
                 </button>
               `).join("")}
             </div>
             <div class="q-nav">
               <button type="button" class="btn" id="btn-ex-prev" ${examState.index <= 0 ? "disabled" : ""}>← Câu trước</button>
               ${isLast
-                ? `<button type="button" class="btn btn-emerald" id="btn-ex-submit">Xem kết quả</button>`
+                ? `<button type="button" class="btn btn-emerald" id="btn-ex-submit">Nộp bài &amp; Xem điểm</button>`
                 : `<button type="button" class="btn btn-primary" id="btn-ex-next">Câu tiếp →</button>`}
             </div>
           </div>
@@ -1316,7 +1447,6 @@
   }
 
   function renderMcq(sub) {
-    if (examState && examState.subId === sub.id) return renderExam(sub);
     const st = getSubState(sub.id);
     const valid = new Set(getFilteredMcqIds(sub));
     quizOrder = quizOrder.filter(id => valid.has(id));
@@ -1387,7 +1517,7 @@
             <div class="legend-item"><span class="legend-dot dot-err"></span> Sai</div>
             <div class="legend-item"><span class="legend-dot dot-idle"></span> Chưa làm</div>
           </div>
-          <button type="button" class="btn btn-dark" style="margin-top:1rem;" id="btn-qz-summary">Nộp bài &amp; Xem điểm</button>
+          <button type="button" class="btn btn-dark" style="margin-top:1rem;" id="btn-qz-summary">Xem thống kê lượt ôn</button>
         </div>
       </aside>
     `;
@@ -1400,11 +1530,12 @@
         total,
         correctInSet,
         wrongInSet,
-        "Hoàn thành bài ôn tập!",
-        null,
+        "Thống kê lượt ôn trắc nghiệm",
+        "Đây là thống kê phần ôn luyện (chấm ngay). Muốn kiểm tra thật hãy sang tab Thi thử!",
         `<button type="button" class="btn btn-primary" id="btn-qz-clear">Làm lại toàn bộ ${total} câu</button>
          ${wrongCount > 0 ? `<button type="button" class="btn btn-amber" id="btn-qz-retry-wrong">Chỉ làm lại câu sai (${wrongCount})</button>` : ""}
-         <button type="button" class="btn" id="btn-qz-back">Xem lại bài làm</button>`
+         ${(sub.mcq || []).length >= 4 ? `<button type="button" class="btn btn-emerald" data-jump="exam">⏱ Vào Thi thử</button>` : ""}
+         <button type="button" class="btn" id="btn-qz-back">Xem lại bài ôn</button>`
       );
       return `
         <div class="quiz-layout">
@@ -1425,22 +1556,24 @@
     }
 
     const q = sub.mcq.find(x => x.id === quizOrder[quizIndex]);
+    const ord = getMcqOptOrder(q);
     const picked = st.mcqAnswers[q.id];
     const hasPicked = typeof picked === "number";
+    const rightDispIdx = ord.indexOf(q.answer);
     const isLast = quizIndex === quizOrder.length - 1;
-    const topicLabel = q.topic || (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Trắc nghiệm";
+    const topicLabel = q.topic || (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Ôn trắc nghiệm";
 
-    const optsHtml = q.options.map((opt, idx) => {
+    const optsHtml = ord.map((origIdx, dispIdx) => {
       let cls = "opt-btn";
       if (hasPicked) {
-        if (idx === q.answer) cls += " correct";
-        else if (idx === picked && picked !== q.answer) cls += " wrong";
+        if (origIdx === q.answer) cls += " correct";
+        else if (origIdx === picked && picked !== q.answer) cls += " wrong";
         else cls += " dimmed";
       }
       return `
-        <button type="button" class="${cls}" data-opt-idx="${idx}">
-          <span class="opt-letter">${letters[idx]}</span>
-          <span class="opt-text">${escapeHtml(opt)}</span>
+        <button type="button" class="${cls}" data-opt-idx="${dispIdx}">
+          <span class="opt-letter">${letters[dispIdx]}</span>
+          <span class="opt-text">${escapeHtml(q.options[origIdx])}</span>
         </button>
       `;
     }).join("");
@@ -1450,13 +1583,13 @@
         <section class="quiz-main">
           <div class="stats-bar">
             <div class="stats-inline">
-              <div><span class="lbl">Đã làm:</span><span class="val">${answeredInSet}/${quizOrder.length}</span></div>
+              <div><span class="lbl">Đã ôn:</span><span class="val">${answeredInSet}/${quizOrder.length}</span></div>
               <div><span class="lbl">Đúng:</span><span class="val val-ok">${correctInSet}</span></div>
               <div><span class="lbl">Sai:</span><span class="val val-err">${wrongInSet}</span></div>
             </div>
             <div class="stats-bar-actions">
-              <button type="button" class="chip-btn ${quizShuffled ? "chip-toggle-on" : ""}" id="btn-qz-shuffle">Xáo trộn: ${quizShuffled ? "Bật" : "Tắt"}</button>
-              ${(sub.mcq || []).length >= 4 ? `<button type="button" class="chip-btn" id="btn-start-exam">⏱ Thi thử</button>` : ""}
+              <button type="button" class="chip-btn ${quizShuffled ? "chip-toggle-on" : ""}" id="btn-qz-shuffle">🔀 Đảo đề &amp; đáp án: ${quizShuffled ? "Bật" : "Tắt"}</button>
+              ${(sub.mcq || []).length >= 4 ? `<button type="button" class="chip-btn" data-jump="exam">⏱ Sang Thi thử →</button>` : ""}
             </div>
           </div>
 
@@ -1472,14 +1605,14 @@
             <div class="opt-list">${optsHtml}</div>
             ${hasPicked ? `
               <div class="explain-box ${picked === q.answer ? "ok" : "err"}">
-                <div class="explain-title">${picked === q.answer ? "✅ Chính xác!" : `❌ Chưa đúng. Đáp án đúng là ${letters[q.answer]}.`}</div>
+                <div class="explain-title">${picked === q.answer ? "✅ Chính xác!" : `❌ Chưa đúng. Đáp án đúng là ${letters[rightDispIdx]}.`}</div>
                 <div>${escapeHtml(q.tip || "")}</div>
               </div>
             ` : ""}
             <div class="q-nav">
               <button type="button" class="btn" id="btn-qz-prev" ${quizIndex <= 0 ? "disabled" : ""}>← Câu trước</button>
               ${isLast
-                ? `<button type="button" class="btn btn-emerald" id="btn-qz-summary-last">Xem kết quả</button>`
+                ? `<button type="button" class="btn btn-emerald" id="btn-qz-summary-last">Tổng kết lượt ôn</button>`
                 : `<button type="button" class="btn btn-primary" id="btn-qz-next">Câu tiếp →</button>`}
             </div>
           </div>
@@ -1681,6 +1814,7 @@
     else if (activeTab === "audio") content.innerHTML = renderAudioTopics(sub);
     else if (activeTab === "flashcards") content.innerHTML = renderFlashcards(sub);
     else if (activeTab === "mcq") content.innerHTML = renderMcq(sub);
+    else if (activeTab === "exam") content.innerHTML = renderExam(sub);
     else if (activeTab === "tf") content.innerHTML = renderTrueFalse(sub);
     else if (activeTab === "essay") content.innerHTML = renderShortAndEssay(sub);
     animateViewChange(content, `${sub.id}:${activeTab}`);
@@ -1689,27 +1823,62 @@
 
   function startExam(sub) {
     stopExamTimer();
-    const count = Math.min(10, (sub.mcq || []).length);
-    const ids = shuffle(sub.mcq.map(q => q.id)).slice(0, count);
+    const cfg = getExamConfig(sub);
+    const pool = getExamPool(sub, cfg.tag);
+    const count = Math.min(cfg.count, pool.length);
+    const pickedQs = (cfg.shuffle ? shuffle(pool) : pool.slice()).slice(0, count);
+    const ids = pickedQs.map(q => q.id);
+    const optOrders = {};
+    pickedQs.forEach(q => { optOrders[q.id] = buildOptOrder(q, cfg.shuffle); });
+    const untimed = cfg.minutes === 0;
+    const totalSec = untimed ? 0 : cfg.minutes * 60;
+    activeTab = "exam";
     examState = {
       subId: sub.id,
       ids,
+      optOrders,
+      shuffled: !!cfg.shuffle,
       index: 0,
       answers: {},
-      secLeft: count * 30,
+      untimed,
+      totalSec,
+      secLeft: totalSec,
+      elapsedSec: 0,
       finished: false,
       timerId: setInterval(() => {
         if (!examState || examState.finished) return stopExamTimer();
-        examState.secLeft--;
+        examState.elapsedSec++;
+        if (!examState.untimed) examState.secLeft = Math.max(0, examState.secLeft - 1);
         const el = document.getElementById("exam-timer");
         if (el) {
-          el.textContent = `⏱ ${formatTime(Math.max(0, examState.secLeft))}`;
-          el.classList.toggle("danger", examState.secLeft <= 30);
+          el.textContent = examState.untimed
+            ? `⏱ ${formatTime(examState.elapsedSec)}`
+            : `⏱ ${formatTime(examState.secLeft)}`;
+          el.classList.toggle("danger", !examState.untimed && examState.secLeft <= 60);
         }
-        if (examState.secLeft <= 0) submitExam();
+        if (!examState.untimed && examState.secLeft <= 0) submitExam();
       }, 1000)
     };
     render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function askSubmitExam() {
+    if (!examState || examState.finished) return;
+    const unanswered = examState.ids.filter(id => typeof examState.answers[id] !== "number").length;
+    if (unanswered === 0) { submitExam(); return; }
+    openModal("Nộp bài thi thử?", `
+      <p style="margin:0; font-size:0.9rem; color:var(--text-muted);">Bạn còn <strong>${unanswered} câu chưa chọn đáp án</strong>. Nộp bài ngay bây giờ hay quay lại làm tiếp?</p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="btn-modal-keep-exam">Làm tiếp</button>
+        <button type="button" class="btn btn-emerald" id="btn-modal-submit-exam">Nộp bài ngay</button>
+      </div>
+    `);
+    document.getElementById("btn-modal-keep-exam").onclick = closeModal;
+    document.getElementById("btn-modal-submit-exam").onclick = () => {
+      closeModal();
+      submitExam();
+    };
   }
 
   function submitExam() {
@@ -1718,144 +1887,37 @@
     stopExamTimer();
     examState.finished = true;
     const st = getSubState(sub.id);
+    let examRight = 0;
     for (const id of examState.ids) {
       const q = sub.mcq.find(x => x.id === id);
       const picked = examState.answers[id];
-      if (typeof picked === "number") {
-        st.mcqAnswers[id] = picked;
-        if (picked === q.answer) {
-          delete st.wrongMcq[id];
-          st.mastered[id] = true;
-          clearReminder(sub.id, id);
-        } else {
-          st.wrongMcq[id] = true;
-          delete st.mastered[id];
-          queueWrongReminder(sub, id, `Câu ${q.num}`, q.question, q.cue || q.options[q.answer]);
-        }
+      if (!q) continue;
+      if (picked === q.answer) {
+        examRight++;
+        delete st.wrongMcq[id];
+        st.mastered[id] = true;
+        clearReminder(sub.id, id);
+      } else {
+        st.wrongMcq[id] = true;
+        delete st.mastered[id];
+        queueWrongReminder(sub, id, `Câu ${q.num}`, q.question, q.cue || q.options[q.answer]);
       }
     }
-    saveState(true);
-    const examRight = examState.ids.filter(id => {
-      const q = sub.mcq.find(x => x.id === id);
-      return q && examState.answers[id] === q.answer;
-    }).length;
     const examScore = examState.ids.length ? (examRight / examState.ids.length) * 10 : 0;
+    st.lastExam = { score: examScore, right: examRight, total: examState.ids.length, ts: Date.now() };
+    saveState(true);
     render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
     if (examScore >= 8) launchConfetti();
     recordStudyAction("");
   }
 
   // Modal helpers
-  function openAddSubjectModal(subjectName = "") {
-    const promptText = subjectName
-      ? `Thêm đề cương môn ${subjectName} từ các ảnh này vào web on-tap-8`
-      : `Thêm đề cương môn [Tên môn] từ các ảnh này vào web on-tap-8`;
-    openModal(subjectName ? `Thêm môn ${subjectName}` : "Thêm môn học mới", `
-      <p style="margin-top:0; font-size:14px;">Chỉ cần làm 2 bước đơn giản:</p>
-      <ol class="guide-list">
-        <li>Chụp <strong>thẳng, đủ sáng, giữ chắc tay</strong> từng trang đề cương môn bạn muốn thêm (tránh bị cắt mép trên/dưới).</li>
-        <li>Gửi ảnh vào chat kèm câu nhắn mẫu bên dưới — mình sẽ lọc sạch câu hỏi, kiểm tra đáp án và <strong>gộp thẳng thành môn mới trong web</strong>!</li>
-      </ol>
-      <textarea class="code-box" readonly style="min-height:66px;">${escapeHtml(promptText)}</textarea>
-      <div style="display:flex; gap:8px; margin-top:10px;">
-        <button class="btn btn-primary btn-sm" id="btn-copy-prompt">Sao chép câu mẫu</button>
-      </div>
-      <p class="small-muted" style="margin:10px 0 0;">Dành cho máy tính: cấu trúc mỗi môn là 1 file độc lập trong thư mục <code>subjects/</code>.</p>
-    `);
-    document.getElementById("btn-copy-prompt").onclick = () => copyText(promptText, "Đã sao chép câu mẫu!");
-  }
-
-  function openDeployModal() {
-    openModal("Đưa web lên mạng miễn phí", `
-      <p style="margin-top:0; font-size:13.5px;">Toàn bộ web nằm trong thư mục <code>on-tap-8</code> (HTML/CSS/JS thuần, không cần build). Chọn 1 trong 2 cách miễn phí:</p>
-      <h4 style="margin:8px 0 4px;">Cách 1: GitHub Pages (dễ nhất, link cố định)</h4>
-      <ol class="guide-list">
-        <li>Tạo tài khoản <strong>github.com</strong> → bấm <strong>New repository</strong> (đặt tên vd <code>on-tap-8</code>, chọn Public).</li>
-        <li>Vào repo → <strong>Add file → Upload files</strong> → tải toàn bộ file trong <code>on-tap-8</code> (gồm cả thư mục <code>subjects/</code>) → bấm <strong>Commit changes</strong>.</li>
-        <li>Vào <strong>Settings → Pages → Build and deployment</strong> → chọn nhánh <code>main</code>, thư mục <code>/ (root)</code> → <strong>Save</strong>.</li>
-        <li>Chờ 1–2 phút là có link dạng <code>https://ten-ban.github.io/on-tap-8/</code> để mở trên mọi điện thoại &amp; bấm “Thêm vào màn hình chính”!</li>
-      </ol>
-      <h4 style="margin:10px 0 4px;">Cách 2: Vercel (nhanh, tự cập nhật)</h4>
-      <ol class="guide-list">
-        <li>Đưa thư mục lên GitHub như bước 1–2 ở trên.</li>
-        <li>Đăng nhập <strong>vercel.com</strong> bằng GitHub → <strong>Add New Project</strong> → chọn repo <code>on-tap-8</code> → bấm <strong>Deploy</strong> (không cần chỉnh lệnh build).</li>
-      </ol>
-      <p class="small-muted" style="margin:8px 0 0;">Xem thêm hướng dẫn đầy đủ trong file <code>README.md</code> của thư mục dự án.</p>
-    `);
-  }
-
-  function openExportModal() {
-    const json = JSON.stringify(state, null, 2);
-    openModal("Sao lưu tiến độ học", `
-      <p style="margin-top:0; font-size:13.5px;">Tải file sao lưu hoặc sao chép đoạn mã bên dưới để cất giữ / chuyển sang thiết bị khác.</p>
-      <textarea class="code-box" id="export-box" readonly>${escapeHtml(json)}</textarea>
-      <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
-        <button class="btn btn-primary btn-sm" id="btn-download-json">Tải file .json</button>
-        <button class="btn btn-sm" id="btn-copy-json">Sao chép mã</button>
-      </div>
-    `);
-    document.getElementById("btn-copy-json").onclick = () => copyText(json, "Đã sao chép tiến độ!");
-    document.getElementById("btn-download-json").onclick = () => {
-      try {
-        const blob = new Blob([json], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `tien-do-on-tap-8-${todayStr()}.json`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showToast("Đã tải file sao lưu!");
-      } catch (_) {
-        showToast("Hãy bấm Sao chép mã để lưu thủ công");
-      }
-    };
-  }
-
-  function openImportModal() {
-    openModal("Khôi phục tiến độ học", `
-      <p style="margin-top:0; font-size:13.5px;">Chọn file <code>.json</code> đã sao lưu hoặc dán nội dung vào ô dưới đây.</p>
-      <input type="file" id="import-file" accept=".json,application/json" style="margin-bottom:8px; width:100%;" />
-      <textarea class="code-box" id="import-box" placeholder='{"subjects": {...}}'></textarea>
-      <div style="display:flex; gap:8px; margin-top:10px;">
-        <button class="btn btn-primary btn-sm" id="btn-apply-import">Khôi phục ngay</button>
-      </div>
-    `);
-    const fileInput = document.getElementById("import-file");
-    fileInput.onchange = () => {
-      const f = fileInput.files && fileInput.files[0];
-      if (!f) return;
-      const reader = new FileReader();
-      reader.onload = () => { document.getElementById("import-box").value = String(reader.result || ""); };
-      reader.readAsText(f);
-    };
-    document.getElementById("btn-apply-import").onclick = () => {
-      try {
-        const parsed = JSON.parse(document.getElementById("import-box").value.trim());
-        if (!parsed || typeof parsed.subjects !== "object") throw new Error("bad");
-        state = {
-          subjects: parsed.subjects,
-          streak: parsed.streak || { lastDate: "", count: 0 },
-          reminders: (parsed.reminders && typeof parsed.reminders === "object") ? parsed.reminders : {},
-          exitCount: 0,
-          lastStudy: parsed.lastStudy || null
-        };
-        saveState(false);
-        closeModal();
-        render();
-        showToast("Đã khôi phục tiến độ!");
-      } catch (_) {
-        showToast("Mã JSON chưa đúng định dạng");
-      }
-    };
-  }
-
   function openResetModal() {
     const sub = getCurrentSubject();
     const desc = sub
-      ? (activeTab === "mcq" && !examState
-          ? `Toàn bộ đáp án đã chọn trong lượt trắc nghiệm môn <strong>${escapeHtml(sub.title)}</strong> sẽ được xóa để bạn luyện lại từ đầu.`
+      ? (activeTab === "mcq"
+          ? `Toàn bộ đáp án đã chọn trong lượt ôn trắc nghiệm môn <strong>${escapeHtml(sub.title)}</strong> sẽ được xóa để bạn luyện lại từ đầu.`
           : `Toàn bộ tiến độ đã lưu của môn <strong>${escapeHtml(sub.title)}</strong> sẽ được xóa để bạn luyện tập lại từ đầu.`)
       : `Toàn bộ tiến độ của tất cả ${SUBJECTS.length} môn sẽ được xóa để bắt đầu lại từ đầu.`;
     openModal("Bắt đầu lại từ đầu?", `
@@ -1867,13 +1929,13 @@
     `);
     document.getElementById("btn-modal-cancel-reset").onclick = closeModal;
     document.getElementById("btn-modal-confirm-reset").onclick = () => {
-      if (sub && activeTab === "mcq" && !examState) {
+      if (sub && activeTab === "mcq") {
         const st = getSubState(sub.id);
         for (const id of quizOrder) delete st.mcqAnswers[id];
         quizSummaryOpen = false;
         quizIndex = 0;
         saveState(false);
-        showToast("Đã làm mới lượt trắc nghiệm!");
+        showToast("Đã làm mới lượt ôn trắc nghiệm!");
       } else if (sub) {
         stopExamTimer();
         examState = null;
@@ -1946,6 +2008,22 @@
   });
 
   document.getElementById("app-content").addEventListener("input", e => {
+    if (e.target.id === "exam-custom-count") {
+      const sub = getCurrentSubject();
+      if (!sub) return;
+      const cfg = getExamConfig(sub);
+      const poolLen = getExamPool(sub, cfg.tag).length;
+      const val = parseInt(e.target.value, 10);
+      if (Number.isFinite(val)) {
+        cfg.count = Math.max(Math.min(4, poolLen), Math.min(poolLen, val));
+        const btn = document.getElementById("btn-exam-begin");
+        if (btn) {
+          const timeLabel = cfg.minutes === 0 ? "Không giới hạn giờ" : `${cfg.minutes} phút`;
+          btn.textContent = `🚀 Bắt đầu thi thử (${cfg.count} câu · ${timeLabel})`;
+        }
+      }
+      return;
+    }
     if (e.target.id === "global-search") {
       searchQuery = e.target.value;
       const clearBtn = document.getElementById("btn-clear-search");
@@ -1986,12 +2064,6 @@
       }
       return;
     }
-    const plannedBtn = t.closest("[data-planned]");
-    if (plannedBtn) { openAddSubjectModal(plannedBtn.dataset.planned); return; }
-    if (t.id === "btn-add-subject") { openAddSubjectModal(); return; }
-    if (t.id === "btn-deploy-guide") { openDeployModal(); return; }
-    if (t.id === "btn-export") { openExportModal(); return; }
-    if (t.id === "btn-import") { openImportModal(); return; }
     const hitBtn = t.closest("[data-hit-sub]");
     if (hitBtn) {
       const targetSub = SUBJECTS.find(s => s.id === hitBtn.dataset.hitSub);
@@ -2008,11 +2080,51 @@
     // Jump / Reset
     const jumpBtn = t.closest("[data-jump]");
     if (jumpBtn) { navigate(sub.id, jumpBtn.dataset.jump); return; }
-    if (t.id === "btn-start-exam") { startExam(sub); return; }
-    if (t.id === "btn-exit-exam") { stopExamTimer(); examState = null; render(); return; }
+    if (t.id === "btn-start-exam" || t.id === "btn-exam-begin") { startExam(sub); return; }
+    if (t.id === "btn-exit-exam" || t.id === "btn-exam-reconfig") { stopExamTimer(); examState = null; render(); return; }
+    if (t.id === "btn-exam-review-wrong") {
+      stopExamTimer();
+      examState = null;
+      pendingQuizPreset = { subId: sub.id, filter: "wrong" };
+      navigate(sub.id, "mcq");
+      return;
+    }
     if (t.id === "btn-ask-reset") { openResetModal(); return; }
 
-    // Exam controls
+    // Exam setup controls
+    const exTagBtn = t.closest("[data-ex-tag]");
+    if (exTagBtn) {
+      const cfg = getExamConfig(sub);
+      cfg.tag = exTagBtn.dataset.exTag;
+      const poolLen = getExamPool(sub, cfg.tag).length;
+      cfg.count = Math.min(cfg.count, poolLen);
+      render();
+      return;
+    }
+    const exCountBtn = t.closest("[data-ex-count]");
+    if (exCountBtn) {
+      const cfg = getExamConfig(sub);
+      const poolLen = getExamPool(sub, cfg.tag).length;
+      cfg.count = Math.max(Math.min(4, poolLen), Math.min(poolLen, Number(exCountBtn.dataset.exCount) || cfg.count));
+      render();
+      return;
+    }
+    const exMinBtn = t.closest("[data-ex-min]");
+    if (exMinBtn) {
+      const cfg = getExamConfig(sub);
+      cfg.minutes = Number(exMinBtn.dataset.exMin);
+      render();
+      return;
+    }
+    if (t.id === "btn-exam-shuffle") {
+      const cfg = getExamConfig(sub);
+      cfg.shuffle = !cfg.shuffle;
+      render();
+      showToast(cfg.shuffle ? "Đã bật đảo câu hỏi & đáp án!" : "Giữ nguyên thứ tự gốc");
+      return;
+    }
+
+    // Live Exam controls (no answer reveal until submit)
     if (examState && examState.subId === sub.id) {
       const exJump = t.closest("[data-ex-jump]");
       if (exJump) {
@@ -2021,14 +2133,17 @@
         return;
       }
       const exOpt = t.closest("[data-exam-opt]");
-      if (exOpt) {
-        examState.answers[examState.ids[examState.index]] = Number(exOpt.dataset.examOpt);
+      if (exOpt && !examState.finished) {
+        const qid = examState.ids[examState.index];
+        const ord = examState.optOrders[qid];
+        const dispIdx = Number(exOpt.dataset.examOpt);
+        examState.answers[qid] = ord ? ord[dispIdx] : dispIdx;
         render();
         return;
       }
       if (t.id === "btn-ex-prev" && examState.index > 0) { examState.index--; render(); return; }
       if (t.id === "btn-ex-next" && examState.index < examState.ids.length - 1) { examState.index++; render(); return; }
-      if (t.id === "btn-ex-submit" || t.id === "btn-ex-submit-now") { submitExam(); return; }
+      if (t.id === "btn-ex-submit" || t.id === "btn-ex-submit-now") { askSubmitExam(); return; }
       return;
     }
 
@@ -2109,12 +2224,11 @@
       return;
     }
 
-    // MCQ
+    // MCQ (practice mode: instant check + tip)
     const qzFilterBtn = t.closest("[data-qz-filter]");
     if (qzFilterBtn) {
       quizFilter = qzFilterBtn.dataset.qzFilter;
-      const baseIds = getFilteredMcqIds(sub);
-      quizOrder = quizShuffled ? shuffle(baseIds) : baseIds;
+      rebuildQuizOrder(sub, quizShuffled);
       quizIndex = 0;
       quizSummaryOpen = false;
       render();
@@ -2130,12 +2244,11 @@
     }
     if (t.id === "btn-qz-shuffle") {
       quizShuffled = !quizShuffled;
-      const baseIds = getFilteredMcqIds(sub);
-      quizOrder = quizShuffled ? shuffle(baseIds) : baseIds;
+      rebuildQuizOrder(sub, quizShuffled);
       quizIndex = 0;
       quizSummaryOpen = false;
       render();
-      showToast(quizShuffled ? "Đã bật xáo trộn câu hỏi!" : "Đã chuyển về thứ tự gốc");
+      showToast(quizShuffled ? "Đã đảo cả câu hỏi & đáp án A–D!" : "Đã chuyển về thứ tự gốc");
       return;
     }
     if (t.id === "btn-qz-summary" || t.id === "btn-qz-summary-last") {
@@ -2158,7 +2271,7 @@
       quizFilter = "wrong";
       const baseIds = getFilteredMcqIds(sub);
       for (const id of baseIds) delete st.mcqAnswers[id];
-      quizOrder = quizShuffled ? shuffle(baseIds) : baseIds;
+      rebuildQuizOrder(sub, quizShuffled);
       quizIndex = 0;
       quizSummaryOpen = false;
       saveState(false);
@@ -2179,7 +2292,9 @@
     if (optBtn) {
       const q = sub.mcq.find(x => x.id === quizOrder[quizIndex]);
       if (typeof st.mcqAnswers[q.id] === "number") return;
-      const idx = Number(optBtn.dataset.optIdx);
+      const dispIdx = Number(optBtn.dataset.optIdx);
+      const ord = getMcqOptOrder(q);
+      const idx = ord[dispIdx];
       st.mcqAnswers[q.id] = idx;
       if (idx === q.answer) {
         delete st.wrongMcq[q.id];
@@ -2263,11 +2378,25 @@
     }
   });
 
-  // Keyboard shortcuts for desktop Flashcards & MCQ
+  // Keyboard shortcuts for desktop Flashcards, Practice MCQ & Live Exam
   window.addEventListener("keydown", e => {
     const sub = getCurrentSubject();
-    if (!sub || examState) return;
+    if (!sub) return;
     if (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+    if (examState && examState.subId === sub.id && !examState.finished) {
+      const k = e.key.toLowerCase();
+      const map = { "1": 0, "2": 1, "3": 2, "4": 3, "a": 0, "b": 1, "c": 2, "d": 3 };
+      if (k in map) {
+        const btn = document.querySelector(`[data-exam-opt="${map[k]}"]`);
+        if (btn) btn.click();
+      } else if (e.key === "ArrowLeft") {
+        document.getElementById("btn-ex-prev")?.click();
+      } else if (e.key === "ArrowRight") {
+        document.getElementById("btn-ex-next")?.click();
+      }
+      return;
+    }
+    if (examState) return;
     if (activeTab === "flashcards") {
       if (e.code === "Space") {
         e.preventDefault();
