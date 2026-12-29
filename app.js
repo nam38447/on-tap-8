@@ -576,23 +576,48 @@
     return hits.slice(0, 20);
   }
 
+  function hexToRgb(hex) {
+    const clean = String(hex || "").trim().replace(/^#/, "");
+    const full = clean.length === 3 ? clean.split("").map(c => c + c).join("") : clean;
+    if (!/^[0-9a-fA-F]{6}$/.test(full)) return "79, 70, 229";
+    return `${parseInt(full.slice(0, 2), 16)}, ${parseInt(full.slice(2, 4), 16)}, ${parseInt(full.slice(4, 6), 16)}`;
+  }
+
   // Home view
   function renderHome() {
     const activeIds = new Set(SUBJECTS.map(s => s.id));
-    const activeCards = SUBJECTS.map(sub => {
+    let totalAll = 0;
+    let masteredAll = 0;
+    let mcqAll = 0;
+    let tfAll = 0;
+    let esAll = 0;
+    SUBJECTS.forEach(s => {
+      const st = getSubjectStats(s);
+      totalAll += st.total;
+      masteredAll += st.mastered;
+      mcqAll += st.mcqTotal;
+      tfAll += st.tfTotal;
+      esAll += st.esTotal;
+    });
+    const overallPct = totalAll ? Math.round((masteredAll / totalAll) * 100) : 0;
+    const streak = state.streak && state.streak.count ? state.streak.count : 0;
+
+    const activeCards = SUBJECTS.map((sub, i) => {
       const st = getSubjectStats(sub);
       const pct = st.total ? Math.round((st.mastered / st.total) * 100) : 0;
+      const accent = sub.accent || "#4f46e5";
+      const rgb = hexToRgb(accent);
       return `
-        <button class="subject-card" data-open-sub="${escapeHtml(sub.id)}">
+        <button class="subject-card" data-open-sub="${escapeHtml(sub.id)}" style="--sub-accent:${escapeHtml(accent)}; --sub-rgb:${rgb}; --card-i:${i};">
           <div class="subject-card-top">
-            <div style="display:flex; gap:10px; align-items:center; min-width:0;">
+            <div class="subject-head-left">
               <div class="subject-icon">${escapeHtml(sub.icon || "📘")}</div>
               <div style="min-width:0;">
                 <h3 class="subject-name">${escapeHtml(sub.title)}</h3>
                 <p class="subject-desc">${escapeHtml(sub.term || "Đang ôn tập")}</p>
               </div>
             </div>
-            <span class="badge ${pct === 100 ? "badge-ok" : ""}">${pct}%</span>
+            <span class="badge subject-pct ${pct === 100 ? "badge-ok" : ""}">${pct}%</span>
           </div>
           <div class="subject-counts">
             ${st.audioTotal ? `<span class="mini-chip">🎧 ${st.audioTotal} MP3</span>` : ""}
@@ -601,29 +626,39 @@
             ${st.saTotal ? `<span class="mini-chip">${st.saTotal} Ngắn</span>` : ""}
             ${st.esTotal ? `<span class="mini-chip">${st.esTotal} Tự luận</span>` : ""}
           </div>
-          <div>
-            <div class="progress-track" style="margin-top:0;"><div class="progress-fill" style="width:${pct}%"></div></div>
-            <div class="small-muted" style="margin-top:5px;">Đã thuộc ${st.mastered}/${st.total} thẻ · Chạm để học</div>
+          <div class="subject-foot">
+            <div class="progress-track"><div class="progress-fill ${pct === 100 ? "done" : ""}" style="width:${pct}%"></div></div>
+            <div class="subject-foot-meta">
+              <span class="small-muted">Đã thuộc ${st.mastered}/${st.total} thẻ</span>
+              <span class="subject-cta">Học ngay <span class="cta-arrow">→</span></span>
+            </div>
           </div>
         </button>
       `;
     }).join("");
 
-    const plannedCards = PLANNED.filter(p => !activeIds.has(p.id)).map(p => `
-      <button class="subject-card planned" data-planned="${escapeHtml(p.name)}">
+    const plannedCards = PLANNED.filter(p => !activeIds.has(p.id)).map((p, i) => {
+      const accent = p.accent || "#64748b";
+      const rgb = hexToRgb(accent);
+      return `
+      <button class="subject-card planned" data-planned="${escapeHtml(p.name)}" style="--sub-accent:${escapeHtml(accent)}; --sub-rgb:${rgb}; --card-i:${i};">
         <div class="subject-card-top">
-          <div style="display:flex; gap:10px; align-items:center;">
+          <div class="subject-head-left">
             <div class="subject-icon">${escapeHtml(p.icon)}</div>
-            <div>
+            <div style="min-width:0;">
               <h3 class="subject-name">${escapeHtml(p.name)}</h3>
               <p class="subject-desc">${escapeHtml(p.desc)}</p>
             </div>
           </div>
           <span class="badge badge-muted">Chờ ảnh</span>
         </div>
-        <div class="small-muted">Gửi ảnh đề cương vào chat để thêm</div>
+        <div class="subject-foot-meta">
+          <span class="small-muted">Gửi ảnh đề cương vào chat để thêm</span>
+          <span class="subject-cta muted">Sắp có +</span>
+        </div>
       </button>
-    `).join("");
+    `;
+    }).join("");
 
     const hits = runGlobalSearch(searchQuery);
     const searchResultsHtml = searchQuery.trim().length >= 2 ? `
@@ -638,13 +673,39 @@
     ` : "";
 
     return `
-      <div class="hero">
+      <section class="hero">
+        <div class="hero-top">
+          <span class="hero-eyebrow">✨ Lớp 8 · Cuối kì 1</span>
+          ${streak > 0 ? `<span class="hero-streak">🔥 Chuỗi ${streak} ngày</span>` : `<span class="hero-streak subtle">${SUBJECTS.length} môn đã sẵn sàng</span>`}
+        </div>
         <h2>Ôn tập tổng hợp lớp 8</h2>
-        <p>Chọn môn để học bằng Flashcard 3D, Trắc nghiệm trộn, Đúng/Sai, Thi thử bấm giờ và Che từ khóa Tự luận.</p>
-      </div>
+        <p>Chọn môn để luyện Flashcard 3D, Trắc nghiệm trộn, Đúng/Sai, Thi thử bấm giờ và Che từ khóa Tự luận.</p>
+        <div class="hero-stats">
+          <div class="hero-stat">
+            <div class="hero-stat-val">${SUBJECTS.length}</div>
+            <div class="hero-stat-lbl">Môn học</div>
+          </div>
+          <div class="hero-stat">
+            <div class="hero-stat-val">${mcqAll}</div>
+            <div class="hero-stat-lbl">Câu trắc nghiệm</div>
+          </div>
+          <div class="hero-stat">
+            <div class="hero-stat-val">${tfAll + esAll}</div>
+            <div class="hero-stat-lbl">Ý Đ/S &amp; Tự luận</div>
+          </div>
+          <div class="hero-stat">
+            <div class="hero-stat-val">${overallPct}%</div>
+            <div class="hero-stat-lbl">Đã thuộc (${masteredAll}/${totalAll})</div>
+          </div>
+        </div>
+      </section>
       ${renderTempSavePill()}
 
       <div class="search-wrap">
+        <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="m20 20-3.5-3.5"></path>
+        </svg>
         <input class="search-input" id="global-search" type="search" placeholder="Tìm nhanh câu hỏi ở mọi môn (vd: Mê Công, Giêm Oát...)" value="${escapeHtml(searchQuery)}" />
         <button class="search-clear ${searchQuery ? "" : "hidden"}" id="btn-clear-search" aria-label="Xóa tìm kiếm">×</button>
       </div>
@@ -663,7 +724,7 @@
         <div class="subject-grid">${plannedCards}</div>
       ` : ""}
 
-      <div class="card" style="margin-top:14px;">
+      <div class="card tool-card" style="margin-top:1.25rem;">
         <h3 class="section-title" style="margin-bottom:8px;">Công cụ &amp; Đưa web lên mạng</h3>
         <div class="tools-grid">
           <button class="btn btn-sm" id="btn-export">⬇ Sao lưu tiến độ</button>
@@ -1331,12 +1392,23 @@
     `;
   }
 
+  let lastViewKey = "";
+
+  function animateViewChange(content, key) {
+    if (key === lastViewKey) return;
+    lastViewKey = key;
+    content.classList.remove("view-enter");
+    void content.offsetWidth;
+    content.classList.add("view-enter");
+  }
+
   function render() {
     renderHeader();
     const content = document.getElementById("app-content");
     const sub = getCurrentSubject();
     if (!sub) {
       content.innerHTML = renderHome();
+      animateViewChange(content, "home");
       const sInput = document.getElementById("global-search");
       if (sInput && document.activeElement !== sInput && searchQuery) {
         // leave unfocused unless user typed
@@ -1345,6 +1417,7 @@
     }
     if (examState && examState.subId === sub.id) {
       content.innerHTML = renderExam(sub);
+      animateViewChange(content, `exam:${sub.id}:${examState.finished ? "done" : "live"}`);
       if (sub.hasMath) typesetMath(content);
       return;
     }
@@ -1354,6 +1427,7 @@
     else if (activeTab === "mcq") content.innerHTML = renderMcq(sub);
     else if (activeTab === "tf") content.innerHTML = renderTrueFalse(sub);
     else if (activeTab === "essay") content.innerHTML = renderShortAndEssay(sub);
+    animateViewChange(content, `${sub.id}:${activeTab}`);
     if (sub.hasMath) typesetMath(content);
   }
 
