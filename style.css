@@ -4627,3 +4627,176 @@ button.sched-item:hover {
   margin-bottom: 0.85rem;
   box-shadow: var(--shadow-sm);
 }
+
+/* ==================== ALL PRACTICE (ALL MCQ + TRUE/FALSE) ==================== */
+.ap-banner {
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.11), rgba(14, 165, 233, 0.11));
+  border: 1.5px solid rgba(79, 70, 229, 0.28);
+  border-radius: 1rem;
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.95rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+:root[data-theme="dark"] .ap-banner {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.18), rgba(14, 165, 233, 0.14));
+  border-color: rgba(129, 140, 248, 0.34);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ap-banner {
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.18), rgba(14, 165, 233, 0.14));
+    border-color: rgba(129, 140, 248, 0.34);
+  }
+}
+.ap-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+.ap-banner-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 0.85rem;
+  background: linear-gradient(135deg, #4f46e5, #0ea5e9);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  flex-shrink: 0;
+  box-shadow: 0 6px 14px -6px rgba(79, 70, 229, 0.55);
+}
+.ap-banner-title {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+.ap-banner-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.ap-banner-actions {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.ap-mode-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem;
+  margin-top: 0.45rem;
+}
+@media (min-width: 560px) {
+  .ap-mode-grid { grid-template-columns: 1fr 1fr; }
+}
+.ap-mode-card {
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 0.9rem;
+  padding: 0.85rem 0.95rem;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text-strong);
+  transition: all 0.15s ease;
+}
+.ap-mode-card:hover {
+  border-color: var(--indigo-400);
+}
+.ap-mode-card.active {
+  border-color: var(--indigo-600);
+  background: var(--indigo-50);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+}
+:root[data-theme="dark"] .ap-mode-card.active {
+  background: rgba(99, 102, 241, 0.22);
+  border-color: #818cf8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ap-mode-card.active {
+    background: rgba(99, 102, 241, 0.22);
+    border-color: #818cf8;
+  }
+}
+.ap-mode-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+.ap-mode-desc {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 3px;
+  line-height: 1.4;
+}
+.ap-jump-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.ap-jump-input {
+  width: 72px;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.55rem;
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.ap-tf-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+  margin-top: 0.65rem;
+}
+.ap-tf-btn {
+  padding: 0.85rem 1rem;
+  border-radius: 0.85rem;
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 0.98rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.ap-tf-btn:hover {
+  border-color: var(--indigo-400);
+  transform: translateY(-1px);
+}
+.ap-tf-btn.correct {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-fg);
+}
+.ap-tf-btn.wrong {
+  background: var(--err-bg);
+  border-color: var(--err-border);
+  color: var(--err-fg);
+}
+.ap-tf-btn.dimmed {
+  opacity: 0.55;
+}
+.ap-type-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-muted);
+}
+.ap-type-pill.tf {
+  background: var(--amber-bg);
+  color: var(--amber-fg);
+  border: 1px solid var(--amber-border);
+}

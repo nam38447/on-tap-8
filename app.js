@@ -1282,11 +1282,63 @@
     if (changed) saveReminders();
   }
 
-  // Cross-subject wrong & saved review state
+  // Cross-subject wrong, saved & all-practice review state
   let allWrongMode = false;
   let allSavedMode = false;
+  let allPracticeMode = false;
   let sprintMode = false;
   let remindersMode = false;
+
+  let apSetup = { order: "seq", kind: "both", subId: "all" }; // order: "seq" | "shuffle"; kind: "both" | "mcq" | "tf"
+  let apSession = null; // { items: [{ type, subId, qid?, gid?, itemK?, optOrder? }], index, answers: {}, summaryOpen, order, kind, subId }
+
+  function getAllPracticePool(kind = "both", subFilter = "all") {
+    const items = [];
+    const targetSubs = subFilter && subFilter !== "all"
+      ? SUBJECTS.filter(s => s.id === subFilter)
+      : SUBJECTS;
+    for (const s of targetSubs) {
+      if (kind === "both" || kind === "mcq") {
+        for (const q of (s.mcq || [])) {
+          items.push({ type: "mcq", subId: s.id, qid: q.id, key: `${s.id}:mcq:${q.id}` });
+        }
+      }
+      if (kind === "both" || kind === "tf") {
+        for (const g of (s.trueFalse || [])) {
+          for (const it of (g.items || [])) {
+            items.push({ type: "tf", subId: s.id, gid: g.id, itemK: it.k, key: `${s.id}:tf:${g.id}_${it.k}` });
+          }
+        }
+      }
+    }
+    return items;
+  }
+
+  function startAllPractice(orderMode, kindMode = apSetup.kind, subFilter = apSetup.subId) {
+    apSetup.order = orderMode === "shuffle" ? "shuffle" : "seq";
+    apSetup.kind = kindMode;
+    apSetup.subId = subFilter;
+    let items = getAllPracticePool(apSetup.kind, apSetup.subId);
+    const doShuffle = apSetup.order === "shuffle";
+    if (doShuffle) items = shuffle(items);
+    items = items.map(it => {
+      if (it.type === "mcq") {
+        const s = SUBJECTS.find(x => x.id === it.subId);
+        const q = s && s.mcq.find(x => x.id === it.qid);
+        return { ...it, optOrder: q ? buildOptOrder(q, doShuffle) : null };
+      }
+      return it;
+    });
+    apSession = {
+      items,
+      index: 0,
+      answers: {},
+      summaryOpen: false,
+      order: apSetup.order,
+      kind: apSetup.kind,
+      subId: apSetup.subId
+    };
+  }
   let allSavedQueue = []; // [{ subId, id, kind, card, mcq, optOrder }]
   let allSavedIndex = 0;
   let allSavedFlipped = false;
@@ -1568,11 +1620,29 @@
     const raw = (location.hash || "").replace(/^#\/?/, "");
     allWrongMode = false;
     allSavedMode = false;
+    allPracticeMode = false;
     sprintMode = false;
     remindersMode = false;
     stopMatchTimer();
     if (!raw) {
       currentSubId = null;
+      return;
+    }
+    if (raw === "all/practice") {
+      currentSubId = null;
+      allPracticeMode = true;
+      return;
+    }
+    if (raw === "all/practice/seq") {
+      currentSubId = null;
+      allPracticeMode = true;
+      startAllPractice("seq", "both", "all");
+      return;
+    }
+    if (raw === "all/practice/shuffle") {
+      currentSubId = null;
+      allPracticeMode = true;
+      startAllPractice("shuffle", "both", "all");
       return;
     }
     if (raw === "all/wrong") {
@@ -2054,6 +2124,20 @@
       </section>
       ${renderTempSavePill()}
       ${renderGoalCard()}
+      <div class="ap-banner">
+        <div class="ap-banner-left">
+          <div class="ap-banner-ico" aria-hidden="true">🎯</div>
+          <div style="min-width:0;">
+            <div class="ap-banner-title">Ôn tất cả (${mcqAll + tfAll} câu: ${mcqAll} TN + ${tfAll} Đ/S)</div>
+            <div class="ap-banner-sub">Luyện toàn bộ trắc nghiệm &amp; đúng/sai đã cho — theo thứ tự hoặc đảo lộn hết!</div>
+          </div>
+        </div>
+        <div class="ap-banner-actions">
+          <button type="button" class="btn btn-sm" data-open-all-practice="seq">📋 Theo thứ tự</button>
+          <button type="button" class="btn btn-sm btn-primary" data-open-all-practice="shuffle">🔀 Đảo lộn</button>
+          <button type="button" class="chip-btn" data-open-all-practice="setup">Tùy chọn</button>
+        </div>
+      </div>
       ${stripHtml}
 
       <div class="search-wrap">
@@ -3763,6 +3847,245 @@
     `;
   }
 
+  function renderAllPractice() {
+    const letters = ["A", "B", "C", "D", "E"];
+    const totalAllBoth = getAllPracticePool("both", "all").length;
+    const totalAllMcq = getAllPracticePool("mcq", "all").length;
+    const totalAllTf = getAllPracticePool("tf", "all").length;
+
+    if (!apSession) {
+      const pool = getAllPracticePool(apSetup.kind, apSetup.subId);
+      const poolMcq = pool.filter(x => x.type === "mcq").length;
+      const poolTf = pool.filter(x => x.type === "tf").length;
+      const tfSubs = SUBJECTS.filter(s => (s.trueFalse || []).length > 0).map(s => s.title).join(", ");
+      return `
+        <div class="all-wrong-head">
+          <div>
+            <h2>🎯 Ôn tất cả (Trắc nghiệm + Đúng/Sai)</h2>
+            <span class="small-muted">Tổng hợp toàn bộ ${totalAllBoth} câu (${totalAllMcq} TN + ${totalAllTf} ý Đ/S từ ${escapeHtml(tfSubs)}).</span>
+          </div>
+          <button type="button" class="btn btn-sm" data-go-home-btn="1">← Trang chủ</button>
+        </div>
+        <div class="card">
+          <div class="exam-group" style="margin-top:0;">
+            <div class="exam-group-label">
+              <span>1. Chọn dạng ôn (2 chế độ)</span>
+              <span class="sub">Chấm ngay kèm giải thích</span>
+            </div>
+            <div class="ap-mode-grid">
+              <button type="button" class="ap-mode-card ${apSetup.order === "seq" ? "active" : ""}" data-ap-order="seq">
+                <div class="ap-mode-title">📋 Dạng 1: Theo thứ tự</div>
+                <div class="ap-mode-desc">Lần lượt từng môn học, từng câu trắc nghiệm rồi đến từng ý Đúng/Sai đúng thứ tự gốc (giữ nguyên A–D).</div>
+              </button>
+              <button type="button" class="ap-mode-card ${apSetup.order === "shuffle" ? "active" : ""}" data-ap-order="shuffle">
+                <div class="ap-mode-title">🔀 Dạng 2: Đảo lộn toàn bộ</div>
+                <div class="ap-mode-desc">Trộn ngẫu nhiên lẫn môn học, lẫn Trắc nghiệm &amp; Đúng/Sai, và đảo luôn vị trí đáp án A–D.</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="exam-group">
+            <div class="exam-group-label">
+              <span>2. Loại câu hỏi</span>
+              <span class="sub">Mặc định ôn cả TN + Đ/S</span>
+            </div>
+            <div class="filter-strip">
+              <button type="button" class="chip-btn ${apSetup.kind === "both" ? "active" : ""}" data-ap-kind="both">Cả TN + Đ/S (${getAllPracticePool("both", apSetup.subId).length})</button>
+              <button type="button" class="chip-btn ${apSetup.kind === "mcq" ? "active" : ""}" data-ap-kind="mcq">Chỉ Trắc nghiệm (${getAllPracticePool("mcq", apSetup.subId).length})</button>
+              <button type="button" class="chip-btn ${apSetup.kind === "tf" ? "active" : ""}" data-ap-kind="tf">Chỉ Đúng / Sai (${getAllPracticePool("tf", apSetup.subId).length})</button>
+            </div>
+          </div>
+
+          <div class="exam-group">
+            <div class="exam-group-label">
+              <span>3. Phạm vi môn học</span>
+              <span class="sub">Đang chọn: ${pool.length} câu (${poolMcq} TN · ${poolTf} Đ/S)</span>
+            </div>
+            <div class="filter-strip">
+              <button type="button" class="chip-btn ${apSetup.subId === "all" ? "active" : ""}" data-ap-sub="all">Tất cả ${SUBJECTS.length} môn</button>
+              ${SUBJECTS.map(s => {
+                const cnt = getAllPracticePool(apSetup.kind, s.id).length;
+                if (!cnt) return "";
+                return `<button type="button" class="chip-btn ${apSetup.subId === s.id ? "active" : ""}" data-ap-sub="${escapeHtml(s.id)}">${escapeHtml(s.icon || "")} ${escapeHtml(s.title)} (${cnt})</button>`;
+              }).join("")}
+            </div>
+          </div>
+
+          <div style="display:flex;gap:0.55rem;flex-wrap:wrap;margin-top:0.85rem;">
+            <button type="button" class="btn btn-primary" id="btn-ap-start" ${pool.length === 0 ? "disabled" : ""}>🚀 Bắt đầu ôn ${pool.length} câu (${apSetup.order === "shuffle" ? "Đảo lộn" : "Theo thứ tự"})</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const total = apSession.items.length;
+    if (!total) {
+      return `<div class="card empty-state"><p>Không có câu nào trong bộ lọc này.</p><button type="button" class="btn btn-primary" id="btn-ap-reconfig">Quay lại tùy chọn</button></div>`;
+    }
+
+    let answered = 0, right = 0, wrong = 0;
+    apSession.items.forEach(it => {
+      const a = apSession.answers[it.key];
+      if (a === undefined) return;
+      answered++;
+      const s = SUBJECTS.find(x => x.id === it.subId);
+      if (!s) return;
+      if (it.type === "mcq") {
+        const q = s.mcq.find(x => x.id === it.qid);
+        if (q && a === q.answer) right++;
+        else wrong++;
+      } else {
+        const g = (s.trueFalse || []).find(x => x.id === it.gid);
+        const stItem = g && g.items.find(x => x.k === it.itemK);
+        if (stItem && a === stItem.ans) right++;
+        else wrong++;
+      }
+    });
+
+    if (apSession.summaryOpen) {
+      const scoreNum = total ? (right / total) * 10 : 0;
+      const modeLbl = apSession.order === "shuffle" ? "Đảo lộn" : "Theo thứ tự";
+      return `
+        <div class="all-wrong-head">
+          <h2>📊 Tổng kết Ôn tất cả (${modeLbl})</h2>
+          <button type="button" class="btn btn-sm" data-go-home-btn="1">← Trang chủ</button>
+        </div>
+        ${renderScoreSummary(
+          scoreNum,
+          total,
+          right,
+          wrong,
+          `Kết quả lượt ôn tất cả (${modeLbl})`,
+          `Đã trả lời ${answered}/${total} câu • Đúng ${right} • Sai ${wrong}.`,
+          `<button type="button" class="btn btn-primary" id="btn-ap-resume">Tiếp tục làm</button>
+           <button type="button" class="btn btn-amber" id="btn-ap-restart-shuffle">🔀 Đảo lộn làm lại</button>
+           <button type="button" class="btn" id="btn-ap-restart-seq">📋 Theo thứ tự lại</button>
+           <button type="button" class="btn" id="btn-ap-reconfig">Đổi cấu hình</button>`
+        )}
+      `;
+    }
+
+    if (apSession.index >= total) apSession.index = 0;
+    const cur = apSession.items[apSession.index];
+    const sub = SUBJECTS.find(x => x.id === cur.subId);
+    if (!sub) return "";
+    const subSt = getSubState(sub.id);
+    const bm = subSt.bookmarks || {};
+    const modeLbl = apSession.order === "shuffle" ? "🔀 Đảo lộn" : "📋 Theo thứ tự";
+    const pctDone = Math.round((answered / Math.max(1, total)) * 100);
+    const isLast = apSession.index === total - 1;
+
+    let cardBody = "";
+    if (cur.type === "mcq") {
+      const q = sub.mcq.find(x => x.id === cur.qid);
+      if (!q) return "";
+      const ord = cur.optOrder || q.options.map((_, i) => i);
+      const picked = apSession.answers[cur.key];
+      const hasPicked = typeof picked === "number";
+      const rightDisp = ord.indexOf(q.answer);
+      const topicLabel = q.topic || (sub.tags && sub.tags[q.subject] && sub.tags[q.subject].label) || "Trắc nghiệm";
+      cardBody = `
+        <div class="q-card-head">
+          <span class="q-badge">${escapeHtml(sub.icon || "")} ${escapeHtml(sub.title)} · Câu ${apSession.index + 1}/${total}</span>
+          <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="ap-type-pill">TN · Đề Câu ${escapeHtml(q.num)}</span>
+            <span class="q-topic">${escapeHtml(topicLabel)}</span>
+            <button type="button" class="star-btn ${bm[q.id] ? "on" : ""}" id="btn-ap-star">${bm[q.id] ? "⭐ Đã lưu" : "☆ Lưu"}</button>
+          </span>
+        </div>
+        ${q.passage ? `<details class="passage-box" open><summary>📖 Đoạn văn / bài đọc</summary><div class="passage-text">${escapeHtml(q.passage)}</div></details>` : ""}
+        <h2 class="q-stem">${escapeHtml(q.question)}</h2>
+        <div class="opt-list">
+          ${ord.map((origIdx, dispIdx) => {
+            let cls = "opt-btn";
+            if (hasPicked) {
+              if (origIdx === q.answer) cls += " correct";
+              else if (origIdx === picked && picked !== q.answer) cls += " wrong";
+              else cls += " dimmed";
+            }
+            return `<button type="button" class="${cls}" data-ap-opt="${dispIdx}">
+              <span class="opt-letter">${letters[dispIdx]}</span>
+              <span class="opt-text">${escapeHtml(q.options[origIdx])}</span>
+            </button>`;
+          }).join("")}
+        </div>
+        ${hasPicked ? `
+          <div class="explain-box ${picked === q.answer ? "ok" : "err"}">
+            <div class="explain-title">${picked === q.answer ? "✅ Chính xác!" : `❌ Chưa đúng. Đáp án đúng là ${letters[rightDisp]}.`}</div>
+            <div>${escapeHtml(q.tip || "")}</div>
+          </div>
+        ` : ""}
+      `;
+    } else {
+      const g = (sub.trueFalse || []).find(x => x.id === cur.gid);
+      const it = g && g.items.find(x => x.k === cur.itemK);
+      if (!g || !it) return "";
+      const picked = apSession.answers[cur.key];
+      const hasPicked = typeof picked === "boolean";
+      const ok = hasPicked && picked === it.ans;
+      const dCls = hasPicked ? (picked === true ? (it.ans === true ? "correct" : "wrong") : (it.ans === true ? "correct" : "dimmed")) : "";
+      const sCls = hasPicked ? (picked === false ? (it.ans === false ? "correct" : "wrong") : (it.ans === false ? "correct" : "dimmed")) : "";
+      cardBody = `
+        <div class="q-card-head">
+          <span class="q-badge">${escapeHtml(sub.icon || "")} ${escapeHtml(sub.title)} · Câu ${apSession.index + 1}/${total}</span>
+          <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="ap-type-pill tf">Đúng / Sai · Câu ${escapeHtml(g.num)}${escapeHtml(it.k)}</span>
+            ${tagBadge(sub, g.subject)}
+          </span>
+        </div>
+        <div class="small-muted" style="font-weight:700;margin-bottom:4px;">${escapeHtml(g.title)}</div>
+        ${g.quote ? `<div class="tf-quote">${escapeHtml(g.quote)}</div>` : ""}
+        <h2 class="q-stem" style="margin-top:0.35rem;"><strong>${escapeHtml(it.k)})</strong> ${escapeHtml(it.text)}</h2>
+        <div class="ap-tf-btns">
+          <button type="button" class="ap-tf-btn ${dCls}" data-ap-tf="true">✓ Đúng</button>
+          <button type="button" class="ap-tf-btn ${sCls}" data-ap-tf="false">✗ Sai</button>
+        </div>
+        ${hasPicked ? `
+          <div class="explain-box ${ok ? "ok" : "err"}">
+            <div class="explain-title">${ok ? "✅ Chính xác!" : `❌ Chưa đúng. Đáp án là ${it.ans ? "Đúng" : "Sai"}.`}</div>
+            <div>${escapeHtml(it.why || "")}</div>
+          </div>
+        ` : ""}
+      `;
+    }
+
+    return `
+      <div class="stats-bar" style="margin-bottom:0.85rem;">
+        <div class="stats-inline">
+          <div><span class="lbl">Chế độ:</span><span class="val">${modeLbl}</span></div>
+          <div><span class="lbl">Đã làm:</span><span class="val">${answered}/${total} (${pctDone}%)</span></div>
+          <div><span class="lbl">Đúng:</span><span class="val val-ok">${right}</span></div>
+          <div><span class="lbl">Sai:</span><span class="val val-err">${wrong}</span></div>
+        </div>
+        <div class="stats-bar-actions">
+          <button type="button" class="chip-btn" id="btn-ap-toggle-order">${apSession.order === "shuffle" ? "📋 Chuyển Theo thứ tự" : "🔀 Đảo lộn hết"}</button>
+          <button type="button" class="chip-btn" id="btn-ap-summary">Tổng kết</button>
+          <button type="button" class="chip-btn" id="btn-ap-reconfig">Tùy chọn</button>
+        </div>
+      </div>
+      <div class="fc-progress" style="margin-bottom:0.85rem;"><div class="fc-progress-fill" style="width:${Math.round(((apSession.index + 1) / total) * 100)}%"></div></div>
+      <div class="card">
+        ${cardBody}
+        <div class="q-nav" style="flex-wrap:wrap;gap:0.5rem;">
+          <button type="button" class="btn" id="btn-ap-prev" ${apSession.index <= 0 ? "disabled" : ""}>← Câu trước</button>
+          <div class="ap-jump-row">
+            <span class="small-muted">Đi tới:</span>
+            <input type="number" id="ap-jump-input" class="ap-jump-input" min="1" max="${total}" value="${apSession.index + 1}" />
+            <button type="button" class="btn btn-sm" id="btn-ap-jump">Tới</button>
+          </div>
+          ${isLast
+            ? `<button type="button" class="btn btn-emerald" id="btn-ap-summary">Tổng kết lượt ôn</button>`
+            : `<button type="button" class="btn btn-primary" id="btn-ap-next">Câu tiếp →</button>`}
+        </div>
+      </div>
+      <div class="fc-kbd">
+        <span><kbd>1–4</kbd> / <kbd>A–D</kbd> Chọn TN</span>
+        <span><kbd>D</kbd> Đúng · <kbd>S</kbd> Sai</span>
+        <span><kbd>←</kbd> <kbd>→</kbd> Chuyển câu</span>
+      </div>
+    `;
+  }
+
   function renderSprintPage() {
     let priorityMarked = false;
     let totalWrongAll = 0;
@@ -3858,6 +4181,7 @@
           <h2>🚀 Lộ trình ôn nước rút HK1</h2>
           <p>Tự sắp thứ tự ưu tiên theo lịch thi 04–07/01/2027 và số câu bạn đang sai / chưa thuộc.</p>
           <div style="display:flex;gap:0.45rem;flex-wrap:wrap;margin-top:0.65rem;">
+            <button type="button" class="btn btn-sm" data-open-all-practice="shuffle">🎯 Ôn tất cả (Đảo lộn TN + Đ/S)</button>
             ${totalWrongAll > 0 ? `<button type="button" class="btn btn-sm" data-open-all-wrong="1">⚡ Quét ${totalWrongAll} câu sai toàn bộ</button>` : ""}
             ${totalSavedAll > 0 ? `<button type="button" class="btn btn-sm" data-open-all-saved="1">⭐ Ôn ${totalSavedAll} câu đã lưu</button>` : ""}
           </div>
@@ -4050,6 +4374,14 @@
     renderHeader();
     renderBottomNav();
     const content = document.getElementById("app-content");
+    if (allPracticeMode) {
+      content.innerHTML = renderAllPractice();
+      animateViewChange(content, `all:practice:${apSession ? (apSession.summaryOpen ? "sum" : "live") : "setup"}`);
+      const cur = apSession && !apSession.summaryOpen && apSession.items[apSession.index];
+      const curSub = cur && SUBJECTS.find(s => s.id === cur.subId);
+      if (curSub && curSub.hasMath) typesetMath(content);
+      return;
+    }
     if (allWrongMode) {
       content.innerHTML = renderAllWrong();
       animateViewChange(content, "all:wrong");
@@ -4604,6 +4936,135 @@
       stopExamTimer();
       examState = null;
       location.hash = "#/sprint";
+      return;
+    }
+    const openApBtn = t.closest("[data-open-all-practice]");
+    if (openApBtn) {
+      stopExamTimer();
+      examState = null;
+      const mode = openApBtn.dataset.openAllPractice;
+      if (mode === "seq" || mode === "shuffle") {
+        startAllPractice(mode, "both", "all");
+        location.hash = `#/all/practice/${mode}`;
+      } else {
+        apSession = null;
+        location.hash = "#/all/practice";
+      }
+      return;
+    }
+    if (allPracticeMode) {
+      const ordBtn = t.closest("[data-ap-order]");
+      if (ordBtn) { apSetup.order = ordBtn.dataset.apOrder; render(); return; }
+      const kindBtn = t.closest("[data-ap-kind]");
+      if (kindBtn) { apSetup.kind = kindBtn.dataset.apKind; render(); return; }
+      const subBtn = t.closest("[data-ap-sub]");
+      if (subBtn) { apSetup.subId = subBtn.dataset.apSub; render(); return; }
+      if (t.id === "btn-ap-start") { startAllPractice(apSetup.order, apSetup.kind, apSetup.subId); render(); return; }
+      if (t.id === "btn-ap-reconfig") { apSession = null; render(); return; }
+      if (t.id === "btn-ap-resume" && apSession) { apSession.summaryOpen = false; render(); return; }
+      if (t.id === "btn-ap-restart-shuffle" && apSession) { startAllPractice("shuffle", apSession.kind, apSession.subId); render(); return; }
+      if (t.id === "btn-ap-restart-seq" && apSession) { startAllPractice("seq", apSession.kind, apSession.subId); render(); return; }
+      if (t.id === "btn-ap-toggle-order" && apSession) {
+        const nextOrd = apSession.order === "shuffle" ? "seq" : "shuffle";
+        startAllPractice(nextOrd, apSession.kind, apSession.subId);
+        render();
+        showToast(nextOrd === "shuffle" ? "Đã đảo lộn toàn bộ câu hỏi & đáp án!" : "Đã sắp lại theo thứ tự gốc!");
+        return;
+      }
+      if (t.id === "btn-ap-summary" && apSession) {
+        apSession.summaryOpen = true;
+        const tot = apSession.items.length;
+        let okCnt = 0;
+        apSession.items.forEach(it => {
+          const a = apSession.answers[it.key];
+          if (a === undefined) return;
+          const s = SUBJECTS.find(x => x.id === it.subId);
+          if (!s) return;
+          if (it.type === "mcq") {
+            const q = s.mcq.find(x => x.id === it.qid);
+            if (q && a === q.answer) okCnt++;
+          } else {
+            const g = (s.trueFalse || []).find(x => x.id === it.gid);
+            const si = g && g.items.find(x => x.k === it.itemK);
+            if (si && a === si.ans) okCnt++;
+          }
+        });
+        render();
+        if (tot > 0 && (okCnt / tot) * 10 >= 8) launchConfetti();
+        return;
+      }
+      if (apSession && !apSession.summaryOpen) {
+        const cur = apSession.items[apSession.index];
+        const targetSub = cur && SUBJECTS.find(x => x.id === cur.subId);
+        if (t.id === "btn-ap-star" && cur && targetSub && cur.type === "mcq") {
+          const tst = getSubState(targetSub.id);
+          if (!tst.bookmarks) tst.bookmarks = {};
+          if (tst.bookmarks[cur.qid]) { delete tst.bookmarks[cur.qid]; showToast("Đã bỏ lưu ⭐"); }
+          else { tst.bookmarks[cur.qid] = true; showToast("Đã lưu câu khó ⭐"); }
+          saveState(false);
+          render();
+          return;
+        }
+        const apOpt = t.closest("[data-ap-opt]");
+        if (apOpt && cur && targetSub && cur.type === "mcq") {
+          if (typeof apSession.answers[cur.key] === "number") return;
+          const q = targetSub.mcq.find(x => x.id === cur.qid);
+          if (!q) return;
+          const ord = cur.optOrder || q.options.map((_, i) => i);
+          const origIdx = ord[Number(apOpt.dataset.apOpt)];
+          apSession.answers[cur.key] = origIdx;
+          const tst = getSubState(targetSub.id);
+          tst.mcqAnswers[q.id] = origIdx;
+          if (origIdx === q.answer) {
+            delete tst.wrongMcq[q.id];
+            tst.mastered[q.id] = true;
+            clearReminder(targetSub.id, q.id);
+          } else {
+            tst.wrongMcq[q.id] = true;
+            delete tst.mastered[q.id];
+            queueWrongReminder(targetSub, q.id, `Câu ${q.num}`, q.question, q.cue || q.options[q.answer]);
+          }
+          saveState(true);
+          bumpDailyGoal(1);
+          render();
+          recordStudyAction(q.id);
+          return;
+        }
+        const apTf = t.closest("[data-ap-tf]");
+        if (apTf && cur && targetSub && cur.type === "tf") {
+          if (typeof apSession.answers[cur.key] === "boolean") return;
+          const g = (targetSub.trueFalse || []).find(x => x.id === cur.gid);
+          const si = g && g.items.find(x => x.k === cur.itemK);
+          if (!g || !si) return;
+          const val = apTf.dataset.apTf === "true";
+          apSession.answers[cur.key] = val;
+          const tst = getSubState(targetSub.id);
+          const tfKey = `${g.id}_${si.k}`;
+          tst.tfAnswers[tfKey] = val;
+          if (val === si.ans) {
+            clearReminder(targetSub.id, tfKey);
+          } else {
+            const cue = `${si.ans ? "Đúng" : "Sai"}${si.why ? " — " + si.why.replace(/^(Đúng|Sai)\s*[—–-]?\s*/i, "") : ""}`;
+            queueWrongReminder(targetSub, tfKey, `Câu ${g.num}${si.k}`, si.text, cue);
+          }
+          saveState(true);
+          bumpDailyGoal(1);
+          render();
+          recordStudyAction(tfKey);
+          return;
+        }
+        if (t.id === "btn-ap-prev" && apSession.index > 0) { apSession.index--; render(); return; }
+        if (t.id === "btn-ap-next" && apSession.index < apSession.items.length - 1) { apSession.index++; render(); return; }
+        if (t.id === "btn-ap-jump") {
+          const inp = document.getElementById("ap-jump-input");
+          const num = parseInt(inp && inp.value, 10);
+          if (Number.isFinite(num)) {
+            apSession.index = Math.max(0, Math.min(apSession.items.length - 1, num - 1));
+            render();
+          }
+          return;
+        }
+      }
       return;
     }
     if (t.closest("[data-open-all-saved]")) {
@@ -5280,11 +5741,25 @@
     }
   });
 
-  // Keyboard shortcuts for desktop Flashcards, Practice MCQ & Live Exam
+  // Keyboard shortcuts for desktop Flashcards, Practice MCQ, Live Exam & All-Practice
   window.addEventListener("keydown", e => {
+    if (document.activeElement && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+    if (allPracticeMode && apSession && !apSession.summaryOpen) {
+      const cur = apSession.items[apSession.index];
+      const k = e.key.toLowerCase();
+      if (e.key === "ArrowLeft") { document.getElementById("btn-ap-prev")?.click(); return; }
+      if (e.key === "ArrowRight") { document.getElementById("btn-ap-next")?.click(); return; }
+      if (cur && cur.type === "mcq") {
+        const map = { "1": 0, "2": 1, "3": 2, "4": 3, "a": 0, "b": 1, "c": 2, "d": 3 };
+        if (k in map) document.querySelector(`[data-ap-opt="${map[k]}"]`)?.click();
+      } else if (cur && cur.type === "tf") {
+        if (k === "d" || k === "1") document.querySelector(`[data-ap-tf="true"]`)?.click();
+        else if (k === "s" || k === "2") document.querySelector(`[data-ap-tf="false"]`)?.click();
+      }
+      return;
+    }
     const sub = getCurrentSubject();
     if (!sub) return;
-    if (document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
     if (examState && examState.subId === sub.id && !examState.finished) {
       const k = e.key.toLowerCase();
       const map = { "1": 0, "2": 1, "3": 2, "4": 3, "a": 0, "b": 1, "c": 2, "d": 3 };
