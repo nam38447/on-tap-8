@@ -4384,3 +4384,246 @@ button.sched-item:hover {
     border-color: rgba(129, 140, 248, 0.3);
   }
 }
+
+/* ==================== SPRINT PLAN, ALL-SAVED & MATCH GAME ==================== */
+.saved-quick-card {
+  --sub-accent: #f59e0b;
+  --sub-rgb: 245, 158, 11;
+}
+.continue-strip.has-three {
+  grid-template-columns: 1fr;
+}
+@media (min-width: 720px) {
+  .continue-strip.has-three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.sprint-hero {
+  background: linear-gradient(135deg, #4338ca, #6d28d9 58%, #0284c7);
+  color: #ffffff;
+  border-radius: 1.15rem;
+  padding: 1.15rem 1.25rem;
+  margin-bottom: 1rem;
+  box-shadow: 0 12px 30px -14px rgba(67, 56, 202, 0.55);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.sprint-hero h2 { margin: 0; font-size: 1.25rem; font-weight: 800; color: #fff; }
+.sprint-hero p { margin: 4px 0 0; font-size: 0.85rem; color: rgba(255, 255, 255, 0.9); }
+.sprint-hero .btn {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
+}
+.sprint-day-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  padding: 0.95rem 1.05rem;
+  margin-bottom: 0.85rem;
+  box-shadow: var(--shadow-sm);
+}
+.sprint-day-card.priority {
+  border: 2px solid #f59e0b;
+  box-shadow: 0 8px 24px -14px rgba(245, 158, 11, 0.5);
+}
+.sprint-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.65rem;
+}
+.sprint-day-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+.sprint-sub-block {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 0.85rem;
+  padding: 0.75rem 0.85rem;
+  margin-top: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.sprint-sub-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.sprint-sub-name {
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: var(--text-strong);
+}
+.sprint-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+}
+.sprint-task-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.sprint-task-btn:hover {
+  border-color: var(--indigo-400);
+  transform: translateY(-1px);
+}
+.sprint-task-btn.warn {
+  background: var(--err-bg);
+  border-color: var(--err-border);
+  color: var(--err-fg);
+}
+.sprint-task-btn.amber {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber-fg);
+}
+.sprint-task-btn.ok {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-fg);
+}
+
+/* Flashcard Match Game */
+.fc-mode-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  gap: 3px;
+  margin-bottom: 0.85rem;
+}
+.fc-mode-btn {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.fc-mode-btn.active {
+  background: var(--cur-accent, var(--indigo-600));
+  color: #ffffff;
+  box-shadow: 0 3px 10px -4px rgba(var(--cur-rgb, 79, 70, 229), 0.55);
+}
+.match-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  padding: 0.65rem 0.9rem;
+  margin-bottom: 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.match-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+@media (min-width: 680px) {
+  .match-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.match-tile {
+  min-height: 92px;
+  padding: 0.7rem 0.75rem;
+  border-radius: 0.85rem;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, opacity 0.25s ease;
+  box-shadow: var(--shadow-sm);
+}
+.match-tile:hover:not(:disabled) {
+  border-color: var(--cur-accent, var(--indigo-400));
+  transform: translateY(-2px);
+}
+.match-tile-kind {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.match-tile.kind-a .match-tile-kind {
+  color: var(--ok-fg);
+}
+.match-tile.kind-q .match-tile-kind {
+  color: var(--cur-accent, var(--indigo-600));
+}
+.match-tile.selected {
+  border-color: var(--cur-accent, var(--indigo-600));
+  background: rgba(var(--cur-rgb, 79, 70, 229), 0.12);
+  transform: scale(1.02);
+}
+.match-tile.matched {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-fg);
+  opacity: 0.42;
+  cursor: default;
+  transform: scale(0.97);
+}
+.match-tile.wrong {
+  background: var(--err-bg);
+  border-color: var(--err-border);
+  color: var(--err-fg);
+  animation: opt-shake 0.34s ease;
+}
+
+/* TF / Essay filter summary strip */
+.section-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  padding: 0.65rem 0.85rem;
+  margin-bottom: 0.85rem;
+  box-shadow: var(--shadow-sm);
+}

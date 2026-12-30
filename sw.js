@@ -1,4 +1,4 @@
-const CACHE_NAME = "on-tap-8-v6";
+const CACHE_NAME = "on-tap-8-v7";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
