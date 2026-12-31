@@ -42,7 +42,7 @@
   <header class="app-header" id="app-header"></header>
   <main class="app-main" id="app-content"></main>
 
-  <footer class="app-footer">
+  <footer class="app-footer" style="-webkit-user-select:none;user-select:none;">
     Ôn tập tổng hợp lớp 8 • Dành cho học sinh tự luyện tập
   </footer>
 
@@ -94,6 +94,21 @@
         navigator.serviceWorker.register("sw.js").catch(function () {});
       });
     }
+    (function () {
+      var ft = document.querySelector(".app-footer");
+      if (!ft) return;
+      var taps = 0, timer = null;
+      ft.addEventListener("click", function () {
+        taps++;
+        clearTimeout(timer);
+        if (taps >= 5) {
+          taps = 0;
+          location.href = "rieng.html";
+          return;
+        }
+        timer = setTimeout(function () { taps = 0; }, 2200);
+      });
+    })();
   </script>
 </body>
 </html>
